@@ -1,4 +1,4 @@
-# WireSensei 0.1.0
+# WireSensei v0.1.0 — Initial Release
 
 WireSensei brings contextual wire search to Grasshopper 1 on Rhino 9 for Windows. Drop a wire to find and connect components or insert a saved group. Inspired by Blender Geometry Nodes' wire search and Polymita's reusable groups.
 
