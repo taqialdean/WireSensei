@@ -1,0 +1,332 @@
+﻿// WireSensei by Taqieddin · https://github.com/taqialdean/WireSensei
+// Copyright © Taqieddin. GNU GPL v3 only. See LICENSE and NOTICE for
+// section 7 attribution terms and additional permission for Rhino 9 and Grasshopper 1.
+using System;
+using System.Linq;
+using System.Collections.Generic;
+using WireSensei;
+
+class Tests
+{
+    static int count;
+    static void Check(bool ok) { if (!ok) throw new Exception("Test failed " + (count+1)); count++; }
+    static void CheckSuggestions(){
+        // Build a synthetic catalog from all shipped IDs without loading any plugin.
+        string source=System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","SocketSuggestions.cs");
+        if(System.IO.File.Exists(source)){
+            var file=System.IO.File.ReadAllText(source);
+            var ids=System.Text.RegularExpressions.Regex.Matches(file,@"var (\w+)=new Guid\(""([\da-f-]+)""\)")
+                .Cast<System.Text.RegularExpressions.Match>().ToDictionary(m=>m.Groups[1].Value,
+                m=>new Entry{Id=new Guid(m.Groups[2].Value),Name=m.Groups[1].Value});
+            var all=new SocketSuggestions(ids.Values.ToList());
+            var cases=System.Text.RegularExpressions.Regex.Matches(file,@"Add\((\w+),(\d+),""(-?)(\w+)"",([\w,]+)\);");
+            Check(cases.Count>=142);
+            foreach(System.Text.RegularExpressions.Match m in cases){
+                var match=all.Get(ids[m.Groups[1].Value].Id,int.Parse(m.Groups[2].Value),
+                    Context.ByAlias(m.Groups[4].Value),m.Groups[3].Value=="-");
+                Check(match.Distinct().Select(e=>e.Name).SequenceEqual(m.Groups[5].Value.Split(',')));
+            }
+            Console.WriteLine(cases.Count+" socket rules resolved from synthetic catalog");
+        }
+        Entry E(string guid,string name)=>new Entry{Id=new Guid(guid),Name=name,Nick=name};
+        var divide=E("2162e72e-72fc-4bf8-9459-d4d82fa8aa14","Divide Curve");
+        var poly=E("71b5b089-500a-4ea6-81c5-2f960441a0e8","Renamed");
+        var amplitude=E("6ec39468-dae7-4ffa-a766-f2ab22a2c62e","Amplitude");
+        var shatter=E("2ad2a4d4-3de1-42f6-a4b8-f71835f35710","Shatter");
+        var construct=E("de62f1cd-5e5c-4372-b1bb-2494ed62d349","BB Construct CurveOnSurface");
+        var closest=E("1e6b0dbb-29a6-4ede-938f-d1280d9e46fd","BB Closest Point CurveOnSurface");
+        var duplicate=new Entry{Id=Guid.NewGuid(),Name="PolyLine",Nick="PL"};
+        var list=new List<Entry>{duplicate,divide,amplitude,shatter,construct,closest,poly};
+        var rules=new ResultCache(list).Fork().Suggestions;
+        Entry[] Get(Entry e,int i,string alias,bool reverse=false)=>rules.Get(e.Id,i,Context.ByAlias(alias),reverse);
+        var points=Get(divide,0,"pt");
+        Check(points.Single()==poly);
+        Check(Get(divide,1,"vc").Single()==amplitude);
+        Check(Get(divide,2,"nu").First()==shatter);
+        Check(Get(divide,0,"pt",true)==null && Get(divide,1,"pt")==null);
+        Check(Get(divide,0,"cr",true).Single()==poly);
+        Check(Get(duplicate,0,"pt")==null);
+        Check(Get(construct,0,"da").Single()==closest);
+        Check(Get(closest,1,"da",true).Single()==construct);
+        var prefs=new Preferences();
+        prefs.ToggleFavorite(shatter);
+        var order=SocketSuggestions.Ordered(list,points).ToList();
+        Check(order.Take(2).SequenceEqual(new[]{poly,duplicate}));
+        Check(order.Count==list.Count && order.Distinct().Count()==list.Count);
+        Check(SocketSuggestions.Ordered(list,null).SequenceEqual(list));
+        Check(new SocketSuggestions(new List<Entry>{divide,duplicate}).Get(divide.Id,0,Context.ByAlias("pt"),false)==null);
+        var baseline=new ResultCache(list);
+        var pt=Context.ByAlias("pt");
+        var trained=new RankingJob{Previous=baseline,Learned=new List<LearnedTip>{
+            new LearnedTip{Owner=divide.Id,Port=0,Target=duplicate.Id,Files=3},
+            new LearnedTip{Owner=divide.Id,Port=0,Target=closest.Id,Files=1},
+            new LearnedTip{Owner=divide.Id,Port=0,Target=Guid.NewGuid(),Files=12},
+            new LearnedTip{Owner=duplicate.Id,Port=1,Target=construct.Id,Files=4,Reverse=true}
+        }};
+        trained.Run();
+        Check(trained.Result.Tips(divide.Id,0,pt,false).SequenceEqual(new[]{poly,duplicate}));
+        Check(trained.Result.Tips(duplicate.Id,1,pt,true).Single()==construct);
+        Check(trained.Result.Tips(duplicate.Id,1,pt,false)==null);
+        Check(trained.Result.Tips(divide.Id,0,Context.ByAlias("vc"),false)==null);
+        Check(trained.Result.Explain("Divide",divide.Id,0,pt,false).Contains("3 votes"));
+        trained.Learned[0].Files=20;
+        trained.Run();
+        Check(trained.Result.Tips(divide.Id,0,pt,false).First()==duplicate);
+        trained.Learned[1].Files=150;
+        trained.Run();
+        Check(trained.Result.Tips(divide.Id,0,pt,false).SequenceEqual(new[]{closest,poly,duplicate}));
+        Check(trained.Result.Tips(divide.Id,0,pt,false,false).Single()==poly);
+        Check(trained.Result.Tips(duplicate.Id,1,pt,true,false)==null);
+        Check(!trained.Result.Explain("Divide",divide.Id,0,pt,false,false).Contains("votes"));
+        Check(trained.Result.Tips(divide.Id,0,pt,false,true).First()==closest);
+        var cleared=new RankingJob{Previous=trained.Result,Learned=new List<LearnedTip>()};
+        cleared.Run();
+        Check(cleared.Result.Tips(divide.Id,0,pt,false).Single()==poly);
+    }
+    static void CheckHistory(){
+        var path=System.IO.Path.Combine(System.IO.Path.GetTempPath(),Guid.NewGuid()+".wslearn");
+        var doc=Guid.NewGuid();var doc2=Guid.NewGuid();var a=Guid.NewGuid();var b=Guid.NewGuid();
+        string f=LearningProfile.Vote(a,0,false,b), r=LearningProfile.Vote(b,2,true,a);
+        var legacy=new List<LearnedTip>();
+        LearningProfile Save(LearningProfile p,bool direct=true,bool reset=false)=>
+            LearningStore.Update(p,direct,reset,legacy,path);
+        LearningProfile FileVote(Guid id,long revision,params string[] votes){
+            var profile=new LearningProfile();
+            profile.Documents.Add(new FileVotes{Id=id,Revision=revision,Votes=votes.ToList()});
+            return profile;
+        }
+        try{
+            var first=FileVote(doc,10,f,r);
+            Check(Save(first).Scores().All(x=>x.Files==1));
+            Check(Save(first).Documents.Count==1);
+            Check(Save(FileVote(doc2,11,f,r)).Scores().All(x=>x.Files==2));
+            var exported=LearningProfile.Read(path);
+            var updated=Save(FileVote(doc,12));
+            Check(updated.Documents.Count==2 && updated.Scores().All(x=>x.Files==1));
+            Check(Save(exported,false).Scores().All(x=>x.Files==1));
+            var live=new LearningProfile();
+            WireUse NewUse()=>new WireUse{Document=doc2,Output=Guid.NewGuid(),Input=Guid.NewGuid(),Forward=f,Backward=r};
+            live.Uses.Add(NewUse());
+            Check(Save(live).Scores().All(x=>x.Files==1));
+            Check(Save(live).Uses.Count==1);
+            live.Uses.Add(NewUse());
+            var both=Save(live);
+            Check(both.Uses.Count==2 && both.Scores().Count==2 && both.Scores().All(x=>x.Files==2));
+            var copy=LearningProfile.Read(path);
+            Check(Save(null,false,true).Scores().Count==0);
+            Check(Save(copy,false).Uses.Count==2);
+            Check(Save(copy,false).Scores().All(x=>x.Files==2));
+            Check(Save(null,false,true).Documents.Count==0);
+            legacy.Add(new LearnedTip{Owner=a,Port=0,Target=b,Files=7});
+            Check(Save(null).Scores().Count==0);
+            System.IO.File.Delete(path);
+            Check(Save(first).Scores().First().Files==7);
+            var invalid=FileVote(doc,13,"bad");
+            try{Save(invalid);Check(false);}catch(System.IO.InvalidDataException){}
+            Check(LearningProfile.Read(path).Scores().First().Files==7);
+        }finally{System.IO.File.Delete(path);}
+        Console.WriteLine("Incremental imports, edits, duplicate wires, restart, legacy scores, merge and reset passed");
+    }
+    static void Main(string[] args)
+    {
+        if(args.Length==2 && args[0]=="--check-plugin"){
+            // Metadata only. Never run plugin startup code during a build.
+            var plugin=System.Reflection.Assembly.ReflectionOnlyLoadFrom(args[1]);
+            var allowed=new HashSet<string>(StringComparer.OrdinalIgnoreCase){
+                "mscorlib","System","System.Core","System.Xml","System.Drawing",
+                "System.Windows.Forms","RhinoCommon","Grasshopper","GH_IO","Eto"
+            };
+            foreach(var reference in plugin.GetReferencedAssemblies()){
+                if(!allowed.Contains(reference.Name)){
+                    Console.Error.WriteLine("Review this dependency for host conflicts before release: "+reference.FullName);
+                    Environment.ExitCode=1;
+                    return;
+                }
+            }
+            Check(plugin.GetName().Name=="WireSensei");
+            Console.WriteLine("WireSensei references only framework and host assemblies.");
+            return;
+        }
+        if(args.Contains("--single-cpu")){
+            var process=System.Diagnostics.Process.GetCurrentProcess();
+            long mask=process.ProcessorAffinity.ToInt64();
+            process.ProcessorAffinity=new IntPtr(mask & -mask);
+            Console.WriteLine("Test process CPU affinity: "+process.ProcessorAffinity);
+        }
+        CheckSuggestions();
+        CheckHistory();
+        var items = new[] {
+            new Entry {Name="Offset Curve", Category="Curve", Nick="Off", Priority=2},
+            new Entry {Name="Move", Category="Transform", Nick="Mov", Priority=1},
+            new Entry {Name="Offset", Category="Other", Nick="X", Priority=0}
+        };
+        Check(Search.Priority(new[]{typeof(int),typeof(double)},typeof(double))==1);
+        Check(Search.Priority(new[]{typeof(int)},typeof(int))==2);
+        Check(Search.Priority(new Type[0],typeof(int))==0);
+        Check(Search.Find(items,"").SequenceEqual(items));
+        Check(Search.Find(items,"offset").First()==items[2]);
+        Check(Search.Find(items," @CR off ").Single()==items[0]);
+        Check(Search.Find(items,"@tr").Single()==items[1]);
+        Check(!Search.Find(items,"xyz").Any());
+        Check(Search.Find(items,"x").Single()==items[2]);
+        Check(Search.Choose("Curve",new[]{"Shape ","Path "},true)==1);
+        Check(Search.Choose("Curve",new[]{"Path","Shape"},true)==0);
+        Check(Search.Choose("shape",new[]{"Shape ","Path "},true)==0);
+        Check(Search.Choose("Curve",new[]{"A","B"},true)==-1);
+        Check(Search.Choose("Curve",new[]{"Shape","Path"},false)==-1);
+        Check(Search.Choose("Curve",new[]{"Path"},true)==0);
+        Check(Search.Choose("Curve",new string[0],true)==-1);
+        Check(Search.Choose("Curve",new[]{"Curve","Curve"},true)==-1);
+        foreach(var item in items) item.Id=Guid.NewGuid();
+        var scores=new System.Collections.Generic.Dictionary<Guid,int>{{items[0].Id,2},{items[1].Id,1}};
+        Check(Search.Rank(items.Reverse().ToList(),scores).SequenceEqual(items));
+        scores.Clear();
+        Check(Search.Rank(items.ToList(),scores).All(x=>x.Priority==0));
+        var prefs=new Preferences{Theme=6,Paper=123456};
+        var group=new Collection{Name="My curves",Alias="mine"};
+        group.Members.Add(items[0].Id);
+        prefs.Groups.Add(group);
+        Check(prefs.CanUse("foo") && !prefs.CanUse("mine") && prefs.CanUse("mine",group));
+        Check(!prefs.CanUse("cr") && !prefs.CanUse("gr") && !prefs.CanUse("tr") && !prefs.CanUse("a b"));
+        Check(prefs.Results(items.ToList(),"@GR cur").Single().Group==group);
+        Check(prefs.Results(items.ToList(),"@mine off").Single()==items[0]);
+        Check(prefs.Results(items.ToList(),"@mine move").Count==0);
+        Check(prefs.Results(items.ToList(),"@gr abc").Count==0);
+        Check(prefs.Results(items.ToList(),"@tr").Single()==items[1]);
+        var kinds="Point Curve Interval Surface Colour Box Mesh Vector Generic Number StructurePath List String".Split(' ');
+        var aliases="pt cr dm sf dp br me vc da nu dt li tx".Split(' ');
+        for(int i=0;i<kinds.Length;i++) Check(Context.For("GH_"+kinds[i]).Alias==aliases[i]);
+        var textEntry=new Entry{Id=Guid.NewGuid(),Name="Text Split",Category="Sets",Nick="Split"};
+        var meshEntry=new Entry{Id=Guid.NewGuid(),Name="Deconstruct Mesh",Category="Mesh",Nick="DM"};
+        var entries=items.Concat(new[]{textEntry,meshEntry}).ToList();
+        var indexed=Context.Build(entries);
+        var ordered=Search.Rank(entries,scores,indexed["tx"]);
+        Check(ordered.First()==textEntry && ordered.Distinct().Count()==entries.Count && ordered.Count==entries.Count);
+        Check(!indexed["-tx"].Contains(textEntry));
+        Check(prefs.Results(entries,"@me").Single()==meshEntry);
+        Check(prefs.Results(entries,"@tx spl").Single()==textEntry);
+        var custom=new Collection{Name="My tools",Alias="me"};
+        custom.Members.Add(textEntry.Id);
+        prefs.Groups.Add(custom);
+        Check(prefs.Results(entries,"@me").First().Group==custom);
+        Check(prefs.Results(entries,"@me").Last()==textEntry);
+        Check(prefs.Results(entries,"@:me").Single()==meshEntry);
+        prefs.Groups.Remove(custom);
+        var saved=new Preferences();
+        Check(saved.Enabled && saved.Shortcut==0 && !saved.ContinuousLearning && saved.StatisticalRanking);
+        saved.ToggleFavorite(textEntry);saved.Pins.Add(new Pin{Id=meshEntry.Id,Scope="From Mesh"});
+        Check(saved.Results(entries,"@fv").Single()==textEntry);
+        Check(saved.Results(entries,"@fv mesh").Count==0);
+        Check(saved.Results(entries,"").SequenceEqual(entries));
+        Check(!saved.IsFavorite(meshEntry.Id));
+        var conflict=new Collection{Name="My fv",Alias="fv"};
+        saved.Groups.Add(conflict);
+        Check(saved.FavoritesToken=="@:fv" && saved.Results(entries,"@fv").First().Group==conflict);
+        Check(saved.Results(entries,"@:fv").Single()==textEntry);
+        saved.ToggleFavorite(textEntry);
+        Check(!saved.IsFavorite(textEntry.Id));
+        var first=new Entry{Name="Construct Point",Id=Guid.NewGuid(),Nick="Pt"};
+        var starters=new ResultCache(entries.Concat(new[]{first}).ToList());
+        Check(starters.Start.First()==first && starters.Fork().Start==starters.Start);
+        var file=System.IO.Path.Combine(System.IO.Path.GetTempPath(),Guid.NewGuid()+".xml");
+        try {
+            prefs.Save(file);
+            saved.Learned.Add(new LearnedTip{Owner=textEntry.Id,Target=meshEntry.Id,Port=2,Reverse=true,Files=5});
+            saved.Enabled=false;saved.Shortcut=2;saved.ToggleFavorite(textEntry);saved.ContinuousLearning=true;saved.StatisticalRanking=false;saved.Save(file);
+            var roundtrip=Preferences.Load(file);
+            Check(roundtrip.IsFavorite(textEntry.Id) && roundtrip.ContinuousLearning && !roundtrip.StatisticalRanking);
+            var stored=roundtrip.Learned.Single();
+            Check(stored.Reverse && stored.Port==2 && stored.Owner==textEntry.Id && stored.Target==meshEntry.Id && stored.Files==5);
+            Check(!roundtrip.Enabled && roundtrip.Shortcut==2 && !roundtrip.IsFavorite(meshEntry.Id));
+            prefs.Save(file);
+            var read=Preferences.Load(file);
+            Check(read.Theme==6 && read.Paper==123456);
+            Check(read.Results(items.ToList(),"@MINE").Last()==items[0]);
+            group.Members.Add(items[0].Id);
+            var anchor=new System.Drawing.PointF(10,20);
+            Check(group.Layout(anchor,false)[1].Y==160);
+            group.Positions.Add(new System.Drawing.PointF(100,50));
+            group.Positions.Add(new System.Drawing.PointF(250,110));
+            group.Wires.Add(new GroupWire{From=0,To=1,Input=2,Output=0});
+            prefs.Save(file);
+            var restored=Preferences.Load(file).Groups.Single();
+            Check(restored.Members.Count==2 && restored.Members[0]==restored.Members[1]);
+            Check(restored.Layout(anchor,false)[1]==new System.Drawing.PointF(160,80));
+            Check(restored.Layout(anchor,true)[0]==new System.Drawing.PointF(-140,20));
+            Check(restored.Wires.Single().Input==2 && restored.Wires.Single().To==1);
+            System.IO.File.WriteAllText(file,"<incomplete");
+            var recovered=Preferences.Load(file);
+            Check(recovered.Theme==6 && recovered.Paper==123456);
+            recovered.Theme=3;
+            recovered.Save(file);
+            Check(Preferences.Load(file).Theme==3 && Preferences.Load(file+".bak").Theme==6);
+            Check(System.IO.File.ReadAllText(file+".damaged")=="<incomplete");
+        } finally {System.IO.File.Delete(file);System.IO.File.Delete(file+".bak");System.IO.File.Delete(file+".damaged");}
+        var sample=entries.Select(e=>new Entry{Id=e.Id,Name=e.Name,Nick=e.Nick}).ToList();
+        var cache=new ResultCache(sample);
+        Check(cache.Count==26);
+        var tx=Context.For("String");
+        var me=Context.For("Mesh");
+        var textOrder=cache.Get(tx,false);
+        Check(textOrder.First().Name=="Text Split");
+        Check(cache.Get(me,false).First().Name=="Deconstruct Mesh");
+        Check(cache.Get(tx,true).First()!=textOrder.First());
+        var big=Enumerable.Range(0,20000).Select(i=>new Entry{Id=Guid.NewGuid(),Name="Tool "+i,Nick="T"}).ToList();
+        var names=Context.Build(sample).Keys.SelectMany(k=>k.StartsWith("-")?Context.ByAlias(k.Substring(1)).Previous:Context.ByAlias(k).Next).Distinct().ToList();
+        for(int i=0;i<names.Count;i++)big[i].Name=names[i];
+        var timer=System.Diagnostics.Stopwatch.StartNew();
+        var startup=new ResultCache(big);
+        Console.WriteLine("20k entries, 26 base lists built in {0:F2} ms",timer.Elapsed.TotalMilliseconds);
+        var contexts=aliases.Select(Context.ByAlias).ToArray();
+        timer.Restart();
+        for(int i=0;i<100000;i++){
+            if(startup.Get(contexts[i%13],i%2==0).Count!=big.Count)throw new Exception("Cache miss");
+        }
+        Console.WriteLine("100k alternating lookups: {0:F2} ms total",timer.Elapsed.TotalMilliseconds);
+        timer.Restart();
+        for(int i=0;i<50;i++) {
+            var ranked=Search.Rank(big,scores);
+            if(ranked.Count!=big.Count) throw new Exception("Missing results");
+        }
+        Console.WriteLine("20k entries, ranking only: {0:F2} ms per pass",timer.Elapsed.TotalMilliseconds/50);
+        var job=new RankingJob{Catalog=big.ToList()};
+        timer.Restart();
+        RankingWorker.Submit(job.Run);
+        int polls=0;
+        while(!job.Done && timer.ElapsedMilliseconds<5000){
+            if(startup.Get(tx,false).Count!=big.Count)throw new Exception("Old snapshot unavailable");
+            polls++;
+            System.Threading.Thread.Sleep(1);
+        }
+        Check(job.Done && job.Error==null && job.Result.Count==26);
+        Console.WriteLine("Background sort and build: {0:F1} ms, {1} foreground polls",timer.Elapsed.TotalMilliseconds,polls);
+        var edit=new RankingJob{Previous=cache};
+        var stale=new RankingJob{Previous=cache,Cancelled=true};
+        RankingWorker.Submit(stale.Run);
+        RankingWorker.Submit(edit.Run);
+        Check(System.Threading.SpinWait.SpinUntil(()=>edit.Done,5000));
+        Check(stale.Done && stale.Result==null);
+        Check(edit.Error==null && edit.Result.Get(tx,false)==textOrder);
+        Check(cache.Get(tx,false).All(e=>e.Priority==0));
+        if(args.Contains("--single-cpu")){
+            var process=System.Diagnostics.Process.GetCurrentProcess();
+            var startCpu=process.TotalProcessorTime;
+            var refresh=new RankingJob{Previous=startup};
+            refresh.Learned=big.Take(4000).Select((e,i)=>new LearnedTip{
+                Owner=big[i/10].Id,Port=0,Target=e.Id,Files=i%10+2}).ToList();
+            timer.Restart();
+            RankingWorker.Submit(refresh.Run);
+            int reads=0;
+            while(!refresh.Done && timer.ElapsedMilliseconds<5000){
+                for(int i=0;i<1000;i++){
+                    if(startup.Get(contexts[i%13],i%2==0).Count!=big.Count)throw new Exception("Unavailable cache");
+                    reads++;
+                }
+                System.Threading.Thread.Sleep(1);
+            }
+            Check(refresh.Done && refresh.Error==null && refresh.Result!=null);
+            Console.WriteLine("400 learned orders: {0:F1} ms elapsed, {1:F1} ms process CPU, {2} concurrent reads",timer.Elapsed.TotalMilliseconds,(process.TotalProcessorTime-startCpu).TotalMilliseconds,reads);
+        }
+        Console.WriteLine(count+" search checks passed");
+    }
+}
