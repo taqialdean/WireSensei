@@ -1,12 +1,23 @@
-# WireSensei v0.1.0 — Initial Release
+# WireSensei v0.1.2 — Public Beta
 
 WireSensei brings contextual wire search to Grasshopper 1 on Rhino 9 for Windows. Drop a wire to find and connect components or insert a saved group. Inspired by Blender Geometry Nodes' wire search and Polymita's reusable groups.
 
 Created by **[Taqieddin](https://github.com/taqialdean)**.
 
+**Public beta** · Grasshopper 1 on Rhino 9 for Windows. Try this release on a copy of your definition. It has known limitations and has not been confirmed stable for production.
+
+## What's new in 0.1.2
+
+- **Smart connections** is on by default. When you select a component, WireSensei prefers a matching type. If the dragged socket is generic, Geometry favors geometry sockets and Data can use any free socket. This also works when dragging backwards. Grasshopper checks conversion, so a connected wire can still give a warning. Turn off **WireSensei → Options → Smart connections** to disable this fallback. Suggestions, learning and saved group wiring are independent.
+- Drag from Geometry or Mirror carrying a mesh and choose Mesh | Curve or Mesh | Plane. Generic outputs use solved values and can trace connected parameters when data is unavailable. The same matching rules apply across data types.
+- For a new component with equally compatible typed inputs, a matching socket name takes priority. Otherwise WireSensei uses the first free match, such as A on a subtraction or difference. Check the order for operations where it matters. Saved group boundaries stay unchanged.
+- Improved wiring for Rectangle, Boundary Surfaces, Simple Mesh, Loft, Mesh | Plane and Colour Swatch, including Human's Custom Preview Lineweights.
+- Search uses Grasshopper aliases and native results alongside WireSensei matches. Try SDiff, boolean difference or Mesh | Plane. Exact names get priority over partial results.
+- Type `0.5<5<5.000` to make a slider with three decimal places, `f(x)=x*x^2` for a single-variable expression, or `//hello` or `"hello` for a panel.
+
 ## Download
 
-Open the [v0.1.0 release](https://github.com/taqialdean/WireSensei/releases/tag/v0.1.0), download **WireSensei-0.1.0-Windows.zip** and extract it. The GitHub source archives are for developers.
+Open the [v0.1.2 release](https://github.com/taqialdean/WireSensei/releases/tag/v0.1.2), download **WireSensei-0.1.2-Windows.zip** and extract it. The GitHub source archives are for developers.
 
 ## Install or remove
 
@@ -39,6 +50,8 @@ WireSensei has no telemetry or upload service. Under %APPDATA%\WireSensei, learn
 
 ## Limits and feedback
 
+Generic outputs are inspected locally without solving the definition again. For empty trees or trees over 32,768 items or paths, WireSensei checks nearby sources through generic parameters and matching input/output pairs. This is a heuristic. Mixed values and unsupported types may still need manual wiring. A wire to a Surface parameter does not guarantee that a multi-face Brep can convert to a surface. If a placement has no wire, open Last popup timing to see the detected type and candidate sockets.
+
 Results depend on installed libraries. Compatibility is estimated. Ambiguous inputs, dynamic ports, proprietary types and occupied reverse targets may stay unwired. Cold startup can delay the first search. Report problems with Rhino build, plugin versions, socket names, wire direction and steps to reproduce. Omit private project files and profiles.
 
 ## Build from source
@@ -48,3 +61,4 @@ Use Visual Studio 2022 with C# desktop tools, .NET Framework 4.8 targeting files
 ## License
 
 Copyright © Taqieddin. WireSensei is distributed under [GNU GPL version 3 only](LICENSE), with [attribution terms and additional permission to link with Rhino 9 and Grasshopper 1](NOTICE). These host applications and their libraries are supplied separately. WireSensei comes without warranty.
+
