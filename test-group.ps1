@@ -1,5 +1,5 @@
 $ErrorActionPreference="Stop"
-$rhino=if($env:RHINO9){$env:RHINO9}elseif(Test-Path 'G:\Program Files\Rhino 9'){'G:\Program Files\Rhino 9'}else{"$env:ProgramFiles\Rhino 9"}
+$rhino=if($env:RHINO8){$env:RHINO8}elseif(Test-Path 'G:\Program Files\Rhino 8'){'G:\Program Files\Rhino 8'}else{"$env:ProgramFiles\Rhino 8"}
 $compiler=if($env:CSC){$env:CSC}else{"${env:ProgramFiles(x86)}\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe"}
 $gh="$rhino\Plug-ins\Grasshopper"
 if(!(Test-Path bin)){New-Item -ItemType Directory bin | Out-Null}

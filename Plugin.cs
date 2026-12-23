@@ -1,6 +1,6 @@
-﻿// WireSensei by Taqieddin · https://github.com/taqialdean/WireSensei
+// WireSensei by Taqieddin · https://github.com/taqialdean/WireSensei
 // Copyright © Taqieddin. GNU GPL v3 only. See LICENSE and NOTICE for
-// section 7 attribution terms and additional permission for Rhino 9 and Grasshopper 1.
+// section 7 attribution terms and linking permission for Grasshopper 1 with Rhino 8 or 9.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -12,7 +12,7 @@ using Grasshopper.GUI.Canvas.Interaction;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Types;
 
-[assembly: System.Reflection.AssemblyVersion("0.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("0.2.2.0")]
 [assembly: System.Reflection.AssemblyCopyright("Copyright © Taqieddin")]
 namespace WireSensei
 {
@@ -53,8 +53,53 @@ namespace WireSensei
 
     internal sealed class Listener : IMessageFilter
     {
+        // Proxy icons belong to the library. Cache small owned copies on the UI thread.
+        readonly Dictionary<Guid,IGH_ObjectProxy> iconSources=new Dictionary<Guid,IGH_ObjectProxy>();
+        readonly Dictionary<Guid,Bitmap> icons=new Dictionary<Guid,Bitmap>();
+        readonly Queue<Guid> iconOrder=new Queue<Guid>();
+        readonly HashSet<Guid> queuedIcons=new HashSet<Guid>();
+        readonly Timer iconTimer=new Timer{Interval=16};
+        Bitmap IconFor(Guid id){
+            if(icons.TryGetValue(id,out var image))return image;
+            if(iconSources.ContainsKey(id) && queuedIcons.Add(id))iconTimer.Start();
+            return null;
+        }
+        void ClearIcons(){
+            iconTimer.Stop();queuedIcons.Clear();iconSources.Clear();iconOrder.Clear();
+            foreach(var icon in icons.Values)icon?.Dispose();
+            icons.Clear();
+        }
+        void LoadIcons(object sender,EventArgs args){
+            iconTimer.Stop();
+            if(popup==null || popup.IsDisposed || !popup.Visible){queuedIcons.Clear();return;}
+            var clock=System.Diagnostics.Stopwatch.StartNew();
+            while(queuedIcons.Count!=0){
+                var id=queuedIcons.First();queuedIcons.Remove(id);
+                Bitmap copy=null;
+                try{
+                    if(iconSources.TryGetValue(id,out var proxy)){
+                        var image=proxy.Icon;
+                        if(image!=null)copy=new Bitmap(image,32,32);
+                    }
+                }catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex.Message);}
+                if(icons.Count>=512){
+                    var oldest=iconOrder.Dequeue();
+                    icons[oldest]?.Dispose();icons.Remove(oldest);
+                }
+                icons[id]=copy;iconOrder.Enqueue(id);
+                if(clock.ElapsedMilliseconds>=2)break;
+            }
+            popup.RefreshIcons();
+            if(queuedIcons.Count>0)iconTimer.Start();
+        }
         readonly GH_Canvas canvas;
         IGH_Param origin;
+        HashSet<Guid> previousPeers;
+        static IEnumerable<IGH_Param> Peers(IGH_Param socket,bool reverse)
+            =>reverse?socket.Sources:socket.Recipients;
+        void CapturePeers(){
+            previousPeers=new HashSet<Guid>(Peers(origin,backwards).Select(x=>x.InstanceGuid));
+        }
         bool backwards, dragging, allowRecovery;
         GH_Document document;
         Point start;
@@ -62,6 +107,8 @@ namespace WireSensei
         ResultCache cache;
         Action whenReady;
         readonly Timer refresh=new Timer();
+        readonly Timer preview=new Timer{Interval=35};
+        int previewGesture=-1;
         readonly Timer confirm=new Timer{Interval=2000};
         readonly List<Tuple<GH_Document,IGH_Param,IGH_Param>> pending=new List<Tuple<GH_Document,IGH_Param,IGH_Param>>();
         internal string ComponentName(Guid id){
@@ -74,26 +121,39 @@ namespace WireSensei
             pending.Add(Tuple.Create(doc,output,input));
             confirm.Stop();confirm.Start();
         }
+        // Standalone parameters own one input/output slot. Component sockets
+        // belong to the parent component and must keep their actual index.
+        static IGH_DocumentObject Owner(IGH_Param p,bool input,out int index){
+            if(p.Attributes?.Parent?.DocObject is IGH_Component c){
+                index=(input?c.Params.Input:c.Params.Output).IndexOf(p);
+                return c;
+            }
+            index=p.Attributes?.Parent==null?0:-1;
+            return p;
+        }
         void ConfirmWires(object sender,EventArgs args){
             confirm.Stop();
             if(!Preferences.Current.ContinuousLearning){ForgetPending();return;}
+            var batch=CollectWires();
+            if(batch.Uses.Count>0)LearningMenu.Commit(batch);
+        }
+        LearningProfile CollectWires(){
             var batch=new LearningProfile();
             foreach(var w in pending){
                 try{
                     var doc=w.Item1;var output=w.Item2;var input=w.Item3;
                     if(!Preferences.Current.Enabled || !Preferences.Current.ContinuousLearning ||
-                       output.OnPingDocument()!=doc || input.OnPingDocument()!=doc || !input.Sources.Contains(output) ||
-                       !(output.Attributes?.Parent?.DocObject is IGH_Component a) ||
-                       !(input.Attributes?.Parent?.DocObject is IGH_Component b))continue;
-                    int from=a.Params.Output.IndexOf(output),to=b.Params.Input.IndexOf(input);
-                    if(from<0 || to<0 || doc.DocumentID==Guid.Empty)continue;
+                       output.OnPingDocument()!=doc || input.OnPingDocument()!=doc || !input.Sources.Contains(output))continue;
+                    var a=Owner(output,false,out int from);
+                    var b=Owner(input,true,out int to);
+                    if(from<0 || to<0 || doc.DocumentID==Guid.Empty || a.ComponentGuid==Guid.Empty || b.ComponentGuid==Guid.Empty)continue;
                     batch.Uses.Add(new WireUse{Document=doc.DocumentID,Output=output.InstanceGuid,Input=input.InstanceGuid,
                         Forward=LearningProfile.Vote(a.ComponentGuid,from,false,b.ComponentGuid),
                         Backward=LearningProfile.Vote(b.ComponentGuid,to,true,a.ComponentGuid)});
                 }catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex.Message);}
             }
             pending.Clear();
-            if(batch.Uses.Count>0)LearningMenu.Commit(batch);
+            return batch;
         }
         RankingJob collecting,working;
         IList<IGH_ObjectProxy> proxies;
@@ -101,25 +161,83 @@ namespace WireSensei
         bool rebuildCatalog=true,dirty=true;
         bool menuInstalled;
         int gesture;
+        // Some host loops deliver WM_LBUTTONUP directly, bypassing message
+        // filters. Let GH finish the native message before inspecting the
+        // connection, without queuing the search behind another canvas paint.
+        sealed class ReleaseWindow : NativeWindow {
+            readonly Listener owner;
+            internal bool InRelease;
+            internal bool ManagedRelease;
+            internal ReleaseWindow(Listener listener){owner=listener;}
+            protected override void WndProc(ref Message m){
+                if(m.Msg!=0x202 || InRelease || !owner.allowRecovery){
+                    base.WndProc(ref m);return;
+                }
+                int id=owner.gesture;
+                var location=ReleasePoint(m);
+                try{
+                    if(owner.canvas.ActiveInteraction is GH_WireInteraction wire){
+                        if(owner.origin==null)owner.Recover(wire);
+                        owner.dragging=true;
+                    }
+                }catch(Exception ex){Report(ex);}
+                ManagedRelease=false;
+                InRelease=true;
+                try{base.WndProc(ref m);}
+                finally{InRelease=false;}
+                if(owner.canvas.IsDisposed || id!=owner.gesture || !owner.allowRecovery)return;
+                if(!ManagedRelease && !owner.dragging){owner.allowRecovery=false;owner.origin=null;return;}
+                try{owner.Up(owner.canvas,new MouseEventArgs(MouseButtons.Left,1,location.X,location.Y,0));}
+                catch(Exception ex){Report(ex);}
+            }
+        }
+        static Point ReleasePoint(Message m){
+            int packed=unchecked((int)m.LParam.ToInt64());
+            return new Point(unchecked((short)packed),unchecked((short)(packed>>16)));
+        }
+        readonly ReleaseWindow release;
         public Listener(GH_Canvas canvas)
         {
             this.canvas=canvas;
+            release=new ReleaseWindow(this);
+            canvas.HandleCreated+=(s,e)=>release.AssignHandle(canvas.Handle);
+            canvas.HandleDestroyed+=(s,e)=>release.ReleaseHandle();
+            if(canvas.IsHandleCreated)release.AssignHandle(canvas.Handle);
+            iconTimer.Tick+=LoadIcons;
             refresh.Tick+=Warm;
+            preview.Tick+=PrepareDrag;
             confirm.Tick+=ConfirmWires;
             Application.AddMessageFilter(this);
+            // Some Rhino message loops dispatch directly to the control.
+            canvas.PreviewKeyDown+=(s,e)=>{
+                if(e.KeyData==Keys.Tab && Preferences.Current.Enabled && Options.Hotkey==Keys.Tab &&
+                    !Options.Conflict(Keys.Tab))e.IsInputKey=true;
+            };
+            canvas.KeyDown+=(s,e)=>{
+                if(e.Handled || !canvas.Focused || !Preferences.Current.Enabled)return;
+                if(Shortcut(e.KeyData,held==e.KeyCode)){
+                    held=e.KeyCode;
+                    e.SuppressKeyPress=true;
+                }
+            };
+            canvas.KeyUp+=(s,e)=>held=Keys.None;
+            canvas.LostFocus+=(s,e)=>{held=Keys.None;lastTab=0;};
             canvas.MouseDown += Down;
             canvas.MouseMove += Move;
             canvas.MouseUp += Up;
-            canvas.KeyDown += (s,e) => { if(e.KeyCode==Keys.Escape || e.KeyCode==Keys.Space) {origin=null; allowRecovery=false; gesture++;} };
+            canvas.KeyDown += (s,e) => { if(e.KeyCode==Keys.Escape || e.KeyCode==Keys.Space) {origin=null; allowRecovery=false; whenReady=null; gesture++;} };
             canvas.DocumentChanged += (s,e)=>{ gesture++; origin=null; document=null; allowRecovery=false; dragging=false;
-                whenReady=null; LearningMenu.Inspector=null; popup?.Dismiss(); };
-            canvas.VisibleChanged += (s,e)=>{ if(!canvas.Visible){gesture++;popup?.Dismiss();} };
+                whenReady=null; LearningMenu.Inspector=null; popup?.Dismiss();
+                if(Preferences.Current.Enabled && cache==null && !refresh.Enabled)Schedule(); };
+            canvas.VisibleChanged += (s,e)=>{ if(!canvas.Visible){gesture++;whenReady=null;popup?.Dismiss();} };
             Instances.ComponentServer.GHAFileLoaded+=LibraryLoaded;
             Schedule();
             canvas.Disposed += (s,e) => {
                 Application.RemoveMessageFilter(this);
                 Instances.ComponentServer.GHAFileLoaded-=LibraryLoaded;
                 refresh.Dispose();
+                preview.Dispose();
+                ClearIcons();iconTimer.Dispose();
                 ForgetPending();confirm.Dispose();
                 if(working!=null)working.Cancelled=true;
                 popup?.Dispose();
@@ -127,26 +245,47 @@ namespace WireSensei
         }
         // Observe the canvas release before GH tears down its wire interaction.
         // Do not consume the message. A normal MouseUp clears the pending fallback.
+        int lastTab;
+        Keys held;
+        bool Shortcut(Keys key,bool repeat){
+            if(key!=Keys.Tab)lastTab=0;
+            if(key!=Options.Hotkey || popup?.Visible==true || canvas.ActiveInteraction?.IsActive==true ||
+                Options.Conflict(key))return false;
+            if(repeat)return true;
+            if(key==Keys.Tab){
+                int now=Environment.TickCount;
+                if(lastTab==0 || unchecked((uint)(now-lastTab))>450){lastTab=now;return true;}
+                lastTab=0;
+            }
+            StartSearch();
+            return true;
+        }
         public bool PreFilterMessage(ref Message m)
         {
             if(m.Msg!=0x202 && m.Msg!=0x100)return false;
             if(!Preferences.Current.Enabled)return false;
             if(m.Msg==0x100){
-                if(!canvas.Focused || m.HWnd!=canvas.Handle || canvas.ActiveInteraction?.IsActive==true ||
-                    ((Keys)m.WParam.ToInt32()|Control.ModifierKeys)!=Options.Hotkey ||
-                    Options.Conflict(Options.Hotkey))return false;
-                if((m.LParam.ToInt64()&0x40000000)==0)StartSearch();
-                return true;
+                var key=(Keys)m.WParam.ToInt32()|Control.ModifierKeys;
+                if(!canvas.Visible || !canvas.IsHandleCreated)return false;
+                if(m.HWnd!=canvas.Handle){
+                    var target=Control.FromChildHandle(m.HWnd);
+                    var editor=canvas.FindForm();
+                    if(editor==null || !editor.ContainsFocus || target==null || target.FindForm()!=editor ||
+                        (target!=editor && target!=canvas && !(target is Panel)))return false;
+                }
+                return Shortcut(key,(m.LParam.ToInt64()&0x40000000)!=0);
             }
-            if(m.Msg!=0x202 || !allowRecovery || !canvas.IsHandleCreated ||
-                m.HWnd!=canvas.Handle || !(canvas.ActiveInteraction is GH_WireInteraction wire))return false;
+            if(!allowRecovery || !canvas.IsHandleCreated || m.HWnd!=canvas.Handle)return false;
             try{
-                if(origin==null)Recover(wire);
+                // GH may already have cleared the interaction. Only recover a
+                // missing MouseUp if we actually observed a wire this gesture.
+                if(canvas.ActiveInteraction is GH_WireInteraction wire){
+                    if(origin==null)Recover(wire);
+                }else if(!dragging || canvas.ActiveInteraction!=null)return false;
                 if(origin==null)return false;
                 dragging=true;
                 int id=gesture;
-                int packed=unchecked((int)m.LParam.ToInt64());
-                var location=new Point(unchecked((short)packed),unchecked((short)(packed>>16)));
+                var location=ReleasePoint(m);
                 canvas.BeginInvoke((Action)(()=>{
                     if(!canvas.IsDisposed && id==gesture && allowRecovery && origin!=null)
                         Up(canvas,new MouseEventArgs(MouseButtons.Left,1,location.X,location.Y,0));
@@ -162,18 +301,29 @@ namespace WireSensei
         }
         internal void StartSearch(){
             var doc=canvas.Document;
-            if(doc==null || !Preferences.Current.Enabled || canvas.IsDisposed || canvas.ActiveInteraction?.IsActive==true)return;
+            if(!Preferences.Current.Enabled || canvas.IsDisposed || canvas.ActiveInteraction?.IsActive==true)return;
             int current=++gesture;
             var drop=canvas.PointToClient(Cursor.Position);
             if(!canvas.ClientRectangle.Contains(drop))drop=new Point(canvas.Width/2,canvas.Height/2);
             Action open=null;
             open=()=>{
                 if(canvas.IsDisposed || !canvas.Visible || doc!=canvas.Document || current!=gesture || !Preferences.Current.Enabled)return;
-                if(cache==null){whenReady=open;if(!refresh.Enabled)Schedule();return;}
+                if(cache==null){AwaitCatalog(open);return;}
                 try{
                     var pt=World(drop);
-                    Action<Entry> pick=e=>Place(doc,null,false,e,pt);
-                    if(popup==null || popup.IsDisposed)popup=new Palette(cache.Start,null,false,pick);
+                    Action<Entry> pick=e=>{
+                        if(canvas.IsDisposed || canvas.Document!=doc || !Preferences.Current.Enabled)return;
+                        if(doc==null){
+                            try{
+                                Instances.DocumentEditor.ScriptAccess_NewDocument();
+                                doc=canvas.Document;
+                                if(doc==null)return;
+                                pt=World(drop);
+                            }catch(Exception ex){Report(ex);return;}
+                        }
+                        Place(doc,null,false,e,pt);
+                    };
+                    if(popup==null || popup.IsDisposed)popup=new Palette(cache.Start,null,false,pick){GetIcon=IconFor,NativeSearch=HostSearch};
                     else {popup.Dismiss();popup.Prepare(cache.Start,null,false,pick);}
                     popup.Open(canvas,drop);
                 }catch(Exception ex){Report(ex);}
@@ -202,6 +352,13 @@ namespace WireSensei
                 refresh.Start();
             }
         }
+        void AwaitCatalog(Action resume){
+            whenReady=resume;
+            Options.LastTiming="Waiting for the component catalog.";
+            if(!refresh.Enabled)Schedule();
+            // Start the first slice now rather than waiting for another UI tick.
+            Warm(null,EventArgs.Empty);
+        }
         void ClearBatch(){
             collecting=null; proxies=null; cursor=0;
         }
@@ -214,25 +371,28 @@ namespace WireSensei
                     var finished=working; working=null;
                     if(!finished.Cancelled){
                         if(finished.Error!=null)throw finished.Error;
+                        bool first=cache==null;
                         cache=finished.Result;
                         var queued=whenReady;whenReady=null;
                         if(queued!=null)canvas.BeginInvoke(queued);
+                        else if(first && popup!=null && !popup.IsDisposed && !popup.Visible)
+                            popup.Prepare(cache.Start,null,false,null);
                     }
                     if(!dirty && !rebuildCatalog){refresh.Stop();return;}
                     refresh.Interval=cache==null?15:180;
                     return;
                 }
-                if(canvas.ActiveInteraction?.IsActive==true || (canvas.Document?.SolutionDepth??0)>0 ||
-                    (popup!=null && popup.Visible)){refresh.Interval=80;return;}
+                if(canvas.ActiveInteraction?.IsActive==true || (whenReady==null && (canvas.Document?.SolutionDepth??0)>0) ||
+                    (popup!=null && popup.Visible && !popup.Loading)){refresh.Interval=cache==null?16:80;return;}
                 refresh.Interval=16;
                 if(!menuInstalled)menuInstalled=Options.Install();
                 if(!Preferences.Current.Enabled){refresh.Stop();return;}
                 if(popup==null){
-                    popup=new Palette(new List<Entry>(),"",false,null);
+                    popup=new Palette(new List<Entry>(),"",false,null){GetIcon=IconFor,NativeSearch=HostSearch};
                     canvas.Controls.Add(popup);
                     var handle=popup.Handle;
                     foreach(Control control in popup.Controls)handle=control.Handle;
-                    return;
+                    // Begin indexing in this same idle tick.
                 }
                 var clock=System.Diagnostics.Stopwatch.StartNew();
                 if(collecting==null){
@@ -240,6 +400,7 @@ namespace WireSensei
                     dirty=false;
                     if(rebuildCatalog || cache==null){
                         proxies=Instances.ComponentServer.ObjectProxies;
+                        ClearIcons();
                         collecting.Catalog=new List<Entry>(proxies.Count);
                         rebuildCatalog=false;
                     }else collecting.Previous=cache;
@@ -252,18 +413,31 @@ namespace WireSensei
                             var proxy=proxies[i];
                             if(!proxy.Obsolete && proxy.Exposure!=GH_Exposure.hidden){
                                 var desc=proxy.Desc;
+                                if(desc!=null)iconSources[proxy.Guid]=proxy;
                                 if(desc!=null)collecting.Catalog.Add(new Entry{Id=proxy.Guid,
                                     Name=desc.Name??"", Nick=desc.NickName??"",Category=desc.Category??""});
                             }
                         }
                     }catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex.Message);}
-                    if(clock.ElapsedTicks>=System.Diagnostics.Stopwatch.Frequency/500)return;
+                    if(clock.ElapsedTicks>=System.Diagnostics.Stopwatch.Frequency/(whenReady==null?500:250))return;
                 }
                 working=collecting;
                 ClearBatch();
-                RankingWorker.Submit(working.Run);
+                var job=working;
+                RankingWorker.Submit(()=>{
+                    job.Run();
+                    // Wake the UI as soon as results exist. Keep the timer as
+                    // a fallback if the canvas handle is being recreated.
+                    try{
+                        canvas.BeginInvoke((Action)(()=>{
+                            if(working==job && refresh.Enabled)Warm(null,EventArgs.Empty);
+                        }));
+                    }catch(InvalidOperationException){ }
+                });
             } catch(Exception ex) {
                 refresh.Stop(); ClearBatch(); working=null; rebuildCatalog=true;
+                whenReady=null;
+                if(popup?.Loading==true)popup.Dismiss();
                 Report(ex);
             }
         }
@@ -273,12 +447,15 @@ namespace WireSensei
 
         void Down(object sender, MouseEventArgs e)
         {
+            preview.Stop();
             gesture++;
+            whenReady=null;
             if(popup!=null && !popup.IsDisposed && popup.Visible) popup.Dismiss();
             if(!menuInstalled) {
                 try {menuInstalled=Options.Install();} catch(Exception ex){Report(ex);}
             }
             origin=null;
+            previousPeers=null;
             dragging=false;
             allowRecovery=false;
             document=canvas.Document;
@@ -295,12 +472,86 @@ namespace WireSensei
             backwards=grip.HasInputGrip && (!grip.HasOutputGrip ||
                 Distance(pt,grip.InputGrip)<Distance(pt,grip.OutputGrip));
             origin=p;
+            CapturePeers();
             dragging=canvas.ActiveInteraction is GH_WireInteraction;
             Options.LastTiming="Socket detected. Waiting for release.";
         }
-        static Context SocketContext(IGH_Param p)
+        // Inspect solved output data only. Never solve, cast user objects, or retain geometry.
+        static Type ValueTypeOf(object value){
+            for(int i=0;i<4 && value is GH_ObjectWrapper wrapper;i++)value=wrapper.Value;
+            if(value is GH_ObjectWrapper)return null;
+            if(value is IGH_Goo)return value.GetType();
+            if(value is Rhino.Geometry.Mesh)return typeof(GH_Mesh);
+            if(value is Rhino.Geometry.Curve)return typeof(GH_Curve);
+            if(value is Rhino.Geometry.Surface)return typeof(GH_Surface);
+            if(value is Rhino.Geometry.Brep)return typeof(GH_Brep);
+            if(value is Rhino.Geometry.Point3d)return typeof(GH_Point);
+            if(value is Rhino.Geometry.Vector3d)return typeof(GH_Vector);
+            if(value is Rhino.Geometry.Plane)return typeof(GH_Plane);
+            if(value is Rhino.Geometry.Circle)return typeof(GH_Circle);
+            if(value is Rhino.Geometry.Line)return typeof(GH_Line);
+            if(value is Rhino.Geometry.Arc)return typeof(GH_Arc);
+            if(value is Rhino.Geometry.Box)return typeof(GH_Box);
+            if(value is Rhino.Geometry.Rectangle3d)return typeof(GH_Rectangle);
+            if(value is Rhino.Geometry.Interval)return typeof(GH_Interval);
+            if(value is double || value is float)return typeof(GH_Number);
+            if(value is int)return typeof(GH_Integer);
+            if(value is bool)return typeof(GH_Boolean);
+            if(value is string)return typeof(GH_String);
+            if(value is Color)return typeof(GH_Colour);
+            if(value is Guid)return typeof(GH_Guid);
+            return null;
+        }
+        static bool Broad(Type t)=>t==null || t==typeof(IGH_Goo) || t==typeof(IGH_GeometricGoo)
+            || t==typeof(GH_ObjectWrapper) || t.IsInterface || t.IsAbstract;
+        static Type OutputType(IGH_Param p){
+            int budget=64;
+            return ResolveType(p,ref budget,0);
+        }
+        static Type ResolveType(IGH_Param p,ref int budget,int depth){
+            var declared=p.Type;
+            if(!Broad(declared) || depth>=16 || --budget<0)return declared;
+            try{
+                var tree=p.VolatileData;
+                // Solved data wins. Never infer a whole tree from a partial sample.
+                // A mixed tree must not fall through to a single upstream type.
+                Type common=null;
+                if(tree!=null && !tree.IsEmpty && tree.PathCount<=32768 && tree.DataCount<=32768){
+                    foreach(var item in tree.AllData(true)){
+                        if(item==null)continue;
+                        var type=ValueTypeOf(item);
+                        if(type==null || (common!=null && common!=type))return declared;
+                        common=type;
+                    }
+                    if(common!=null)return common;
+                }
+                // Empty caches (including a paused solver) and oversized trees:
+                // trace wires through floating parameters and equivalent generic
+                // input/output pairs. Never use an unrelated control input.
+                if(p.SourceCount>0){
+                    foreach(var upstream in p.Sources){
+                        var t=ResolveType(upstream,ref budget,depth+1);
+                        if(Broad(t) || (common!=null && common!=t))return declared;
+                        if(declared==typeof(IGH_GeometricGoo) && !declared.IsAssignableFrom(t))return declared;
+                        common=t;
+                    }
+                    if(common!=null)return common;
+                }
+                if(p.Attributes?.Parent?.DocObject is IGH_Component owner &&
+                    owner.Params.Output.Contains(p) && !string.IsNullOrWhiteSpace(p.Name)){
+                    var peers=owner.Params.Input.Where(x=>x.Type==declared &&
+                        string.Equals(x.Name,p.Name,StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+                    if(peers.Length==1 && peers[0].SourceCount>0){
+                        var t=ResolveType(peers[0],ref budget,depth+1);
+                        if(!Broad(t))return t;
+                    }
+                }
+                return Role(p.Name,p.TypeName,declared);
+            }catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex.Message);return declared;}
+        }
+        static Context SocketContext(IGH_Param p,bool reverse)
         {
-            var context=Context.For(p.Type?.Name);
+            var context=Context.For((reverse?p.Type:OutputType(p))?.Name);
             if(context.Alias=="da")context=Context.For(p.TypeName);
             if(context.Alias=="da" && p.Access==GH_ParamAccess.tree)return Context.ByAlias("dt");
             if(context.Alias=="da" && p.Access==GH_ParamAccess.list)return Context.ByAlias("li");
@@ -330,6 +581,7 @@ namespace WireSensei
             origin=param; start=wire.ControlPointDown;
             backwards=nearest.HasInputGrip && (!nearest.HasOutputGrip ||
                 Distance(wire.CanvasPointDown,nearest.InputGrip)<Distance(wire.CanvasPointDown,nearest.OutputGrip));
+            CapturePeers();
             dragging=true;
         }
         void Move(object sender, MouseEventArgs e)
@@ -337,12 +589,32 @@ namespace WireSensei
             if(canvas.ActiveInteraction is GH_WireInteraction wire && e.Button==MouseButtons.Left){
                 if(origin==null && allowRecovery) Recover(wire);
                 else if(origin!=null) dragging=true;
+                if(origin!=null && cache!=null && previewGesture!=gesture){
+                    previewGesture=gesture;
+                    preview.Start();
+                }
             }
+        }
+        // A low-priority timer only runs when the message queue has room.
+        // Never inspect solved trees or install a placement callback mid-drag.
+        void PrepareDrag(object sender,EventArgs e){
+            preview.Stop();
+            if(previewGesture!=gesture || !allowRecovery || origin==null || cache==null ||
+                popup==null || popup.IsDisposed || popup.Visible || document!=canvas.Document ||
+                !(canvas.ActiveInteraction is GH_WireInteraction) || Control.ModifierKeys!=Keys.None)return;
+            try{
+                if(!backwards && Broad(origin.Type))return;
+                var context=SocketContext(origin,backwards);
+                var tips=SocketTips(origin,context,backwards,false);
+                popup.PrimeRows(cache.Get(context,backwards),tips);
+            }catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex.Message);}
         }
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         static extern int GetMessageTime();
         void Up(object sender, MouseEventArgs e)
         {
+            if(e.Button!=MouseButtons.Left)return;
+            if(release.InRelease){release.ManagedRelease=true;return;}
             if(origin==null && allowRecovery && canvas.ActiveInteraction is GH_WireInteraction wire) Recover(wire);
             allowRecovery=false;
             if(origin==null) return;
@@ -352,14 +624,27 @@ namespace WireSensei
             origin=null;
             var doc=document;
             bool reverse=backwards;
+            var before=previousPeers;
+            previousPeers=null;
             Options.LastTiming="Skipped release (modifier, document change, outside canvas, or less than 2 pixels).";
-            if(p==null || e.Button!=MouseButtons.Left || (Control.ModifierKeys!=Keys.None && Control.ModifierKeys!=Keys.Shift) ||
+            if((Control.ModifierKeys!=Keys.None && Control.ModifierKeys!=Keys.Shift) ||
                 doc!=canvas.Document || Distance(start,e.Location)<4 || !canvas.ClientRectangle.Contains(e.Location)) return;
             // An extremely fast drag can deliver down/up with no intervening move.
             if(!dragging && canvas.ActiveInteraction!=null && !(canvas.ActiveInteraction is GH_WireInteraction)){
                 Options.LastTiming="Skipped a non-wire canvas interaction.";return;
             }
             var pt=World(e.Location);
+            // GH can snap a wire beyond our grip hit radius. Check the actual
+            // connection as well, including after GH finishes processing MouseUp.
+            bool Connected(){
+                if(before==null)return false;
+                var added=Peers(p,reverse).FirstOrDefault(x=>!before.Contains(x.InstanceGuid));
+                if(added==null)return false;
+                Watch(doc,reverse?added:p,reverse?p:added);
+                Options.LastTiming="Grasshopper completed a wire.";
+                return true;
+            }
+            if(Connected())return;
             var target=doc.FindAttributeByGrip(pt,false,Radius);
             if(Control.ModifierKeys==Keys.Shift){
                 if(target?.DocObject is IGH_Param shifted && shifted!=p){
@@ -367,7 +652,7 @@ namespace WireSensei
                 }
                 return;
             }
-            var under=doc.FindObject(pt,0);
+            var under=target!=null && target.DocObject!=p?null:doc.FindObject(pt,0);
             if((target!=null && target.DocObject!=p) || (under!=null && !(under is Grasshopper.Kernel.Special.GH_Group))){
                 if(target?.DocObject is IGH_Param other && other!=p)
                     Watch(doc,reverse?other:p,reverse?p:other);
@@ -376,63 +661,114 @@ namespace WireSensei
             var drop=e.Location;
             int current=gesture;
             double hit=clock.Elapsed.TotalMilliseconds;
-            int retries=0;
+            var waitClock=new System.Diagnostics.Stopwatch();
+            bool loading=false;
             Action show=null;
             show=() => {
                 if(canvas.IsDisposed || !canvas.Visible || current!=gesture || canvas.Document!=doc || !Preferences.Current.Enabled) return;
                 if(canvas.ActiveInteraction!=null && canvas.ActiveInteraction.IsActive){
-                    if(canvas.ActiveInteraction is GH_WireInteraction && retries++<6){
-                        var wait=new Timer{Interval=10};
+                    if(canvas.ActiveInteraction is GH_WireInteraction && waitClock.ElapsedMilliseconds<500){
+                        waitClock.Start();
+                        Options.LastTiming="Waiting for Grasshopper to finish the wire.";
+                        var wait=new Timer{Interval=15};
                         wait.Tick+=(s,a)=>{wait.Stop();wait.Dispose();show();};
                         wait.Start();
                     } else Options.LastTiming="Grasshopper was still processing a canvas interaction after release.";
                     return;
                 }
                 try {
+                    if(loading && (!popup.Visible || !popup.Loading))return;
+                    if(Connected()){if(loading)popup.Dismiss();return;}
+                    if(cache==null){
+                        // Give keystrokes a destination before the catalog is ready.
+                        var empty=new List<Entry>();
+                        if(popup==null || popup.IsDisposed)
+                            popup=new Palette(empty,p.TypeName,reverse,null){GetIcon=IconFor,NativeSearch=HostSearch};
+                        else {popup.Dismiss();popup.Prepare(empty,p.TypeName,reverse,null);}
+                        popup.BeginLoading();
+                        loading=true;
+                        popup.Open(canvas,drop);
+                        AwaitCatalog(show);
+                        return;
+                    }
                     double startShow=clock.Elapsed.TotalMilliseconds;
-                    var context=SocketContext(p);
+                    var context=SocketContext(p,reverse);
                     Context extra=p.Access==GH_ParamAccess.tree?Context.ByAlias("dt"):
                         p.Access==GH_ParamAccess.list?Context.ByAlias("li"):null;
                     if(extra==null && !reverse && (context.Alias=="br" || context.Alias=="sf" || context.Alias=="me" || context.Alias=="pt"))
                         extra=Context.ByAlias("dp");
-                    if(cache==null){whenReady=show;if(!refresh.Enabled)Schedule();return;}
                     var entries=cache.Get(context,reverse);
                     var tips=SocketTips(p,context,reverse);
                     Action<Entry> pick=entry=>Place(doc,p,reverse,entry,pt);
                     if(popup==null || popup.IsDisposed){
-                        popup=new Palette(entries,p.TypeName,reverse,pick,tips);
+                        popup=new Palette(entries,p.TypeName,reverse,pick,tips){GetIcon=IconFor,NativeSearch=HostSearch};
                         popup.Shortcuts(context,extra==context?null:extra);
                     }
-                    else {popup.Dismiss();popup.Prepare(entries,p.TypeName,reverse,pick,tips,context,extra);}
+                    else {if(!loading)popup.Dismiss();popup.Prepare(entries,p.TypeName,reverse,pick,tips,context,extra);}
                     double ready=clock.Elapsed.TotalMilliseconds;
-                    popup.Open(canvas,drop);
+                    if(!loading)popup.Open(canvas,drop);
                     double painted=clock.Elapsed.TotalMilliseconds;
                     Options.LastTiming=string.Format("Mouse-up handler to paint request completed: {0:F1} ms\nHit testing: {1:F1} ms\nWaiting for canvas: {2:F1} ms\nPreparing results: {3:F1} ms\nOpening and painting: {4:F1} ms\n\nEstimated input delay before our handler: {5} ms (coarse)\nCatalog: {6} entries",
                         painted,hit,startShow-hit,ready-startShow,painted-ready,dispatch,entries.Count);
                 } catch(Exception ex) { Report(ex); }
             };
-            // Preserve deferred focus while Grasshopper still owns the gesture.
-            if(canvas.Capture || canvas.ActiveInteraction!=null)canvas.BeginInvoke(show);
+            // A managed release may still be inside a host interaction.
+            if(canvas.Capture || canvas.ActiveInteraction?.IsActive==true)canvas.BeginInvoke(show);
             else show();
         }
-        Entry[] SocketTips(IGH_Param p,Context context,bool reverse)
+        Entry[] SocketTips(IGH_Param p,Context context,bool reverse,bool inspect=true)
         {
-            LearningMenu.Inspector=null;
+            if(inspect)LearningMenu.Inspector=null;
             // Third-party attributes may use custom owners. Keep ordinary search available.
             try{
-                if(p.Attributes?.Parent?.DocObject is IGH_Component owner){
-                    int index=(reverse?owner.Params.Input:owner.Params.Output).IndexOf(p);
+                var owner=Owner(p,reverse,out int index);
+                if(owner!=null){
                     if(index>=0){
                         var id=owner.ComponentGuid;
                         var name=owner.Name+" / "+p.Name;
                         var snapshot=cache;
                         bool personalized=Preferences.Current.StatisticalRanking;
-                        LearningMenu.Inspector=()=>snapshot.Explain(name,id,index,context,reverse,personalized);
+                        if(inspect)LearningMenu.Inspector=()=>snapshot.Explain(name,id,index,context,reverse,personalized);
                         return snapshot.Tips(id,index,context,reverse,personalized);
                     }
                 }
             }catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex.Message);}
             return null;
+        }
+        // Use the host's own search weights only for typed queries. Empty searches
+        // and WireSensei's @ filters never call into the component server.
+        List<Entry> HostSearch(string text,List<Entry> local)
+        {
+            var hits=new List<Entry>();
+            if(cache==null || text.Length==0 || text.Length>256)return hits;
+            var server=Instances.ComponentServer;
+            void Add(Guid id){
+                if(cache.Suggestions.Installed.TryGetValue(id,out var item))hits.Add(item);
+            }
+            try{
+                var ids=server.AliasTargets(text);
+                if(ids!=null)foreach(var id in ids)Add(id);
+            }catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex.Message);}
+            // These operators have descriptive nicknames (e.g. A/B), so a
+            // bare symbol can lose to unrelated substring matches.
+            switch(text){
+                case "*":case "×":Add(new Guid("ce46b74e-00c9-43c4-805a-193b69ea4a11"));break;
+                case "/":case "÷":Add(new Guid("9c85271f-89fa-4e9f-9f4a-d75802120ccc"));break;
+                case ">":Add(new Guid("30d58600-1aab-42db-80a3-f1ea6c4269a0"));break;
+                case "<":Add(new Guid("ae840986-cade-4e5a-96b0-570f007d4fc0"));break;
+                case "+":Add(new Guid("a0d62394-a118-422d-abb3-6af115c75b25"));break;
+                case "-":Add(new Guid("9c007a04-d0d9-48e4-9da3-9ba142bc4d46"));break;
+            }
+            hits.AddRange(Search.StrongMatches(local,text));
+            try{
+                IGH_ObjectProxy[] objects=null;
+                double[] weights=null;
+                var tokens=text.Split(new[]{' ','\t'},StringSplitOptions.RemoveEmptyEntries);
+                int n=server.FindObjects(tokens,64,ref objects,ref weights);
+                if(objects!=null)for(int i=0;i<Math.Min(n,objects.Length);i++)
+                    if(objects[i]!=null)Add(objects[i].Guid);
+            }catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex.Message);}
+            return hits;
         }
         static IEnumerable<IGH_Param> Ports(IGH_DocumentObject obj,bool reverse)
         {
@@ -449,21 +785,78 @@ namespace WireSensei
             if(output==null || input==null || output==typeof(IGH_Goo))return 0;
             if(output==input)return 3;
             if(output==typeof(GH_Integer) && input==typeof(GH_Number))return 2;
+            if(output==typeof(GH_Boolean) && input==typeof(GH_Integer))return 2;
+            if(output==typeof(GH_Surface) && input==typeof(GH_Brep))return 2;
+            // GH can cast a single-face Brep. A multi-face Brep may still need deconstruction.
+            if(output==typeof(GH_Brep) && input==typeof(GH_Surface))return 2;
+            if(output==typeof(GH_Colour) && input==typeof(GH_Material))return 2;
             if(input==typeof(IGH_Goo))return 1;
             if(input==typeof(GH_Curve) && CurvePrimitive(output))return 2;
             if(input==typeof(IGH_GeometricGoo) && typeof(IGH_GeometricGoo).IsAssignableFrom(output))return 1;
             return 0;
         }
+        // For a loose port, use only a recognized type or full socket name.
+        internal static Type Role(string name,string typeName,Type fallback){
+            if(fallback!=typeof(IGH_Goo) && fallback!=typeof(IGH_GeometricGoo))return fallback;
+            foreach(var text in new[]{typeName,name}){
+                switch((text??"").Trim().ToLowerInvariant()){
+                    case "mesh":case "meshes":return typeof(GH_Mesh);
+                    case "plane":case "planes":return typeof(GH_Plane);
+                    case "rectangle":return typeof(GH_Rectangle);
+                    case "curve":case "curves":return typeof(GH_Curve);
+                    case "surface":case "surfaces":return typeof(GH_Surface);
+                    case "brep":case "breps":return typeof(GH_Brep);
+                    case "color":case "colour":return typeof(GH_Colour);
+                    case "material":case "shader":return typeof(GH_Material);
+                }
+            }
+            return fallback;
+        }
+        static int PortScore(Type from,IGH_Param input){
+            var to=Role(input.Name,input.TypeName,input.Type);
+            int score=to!=typeof(IGH_Goo) && to!=typeof(IGH_GeometricGoo) && to.IsAssignableFrom(from)
+                ?3:Fit(from,to);
+            // Custom data sinks can implement IGH_Goo without deriving from
+            // Param_GenericObject. Their declared contract still accepts data.
+            if(DataContainer(input.Type) && score==0)return 1;
+            return score;
+        }
         static IGH_Param Match(IGH_DocumentObject obj,IGH_Param source,bool reverse,bool freeOnly)
+            =>MatchPorts(obj,source,reverse,freeOnly,reverse?null:OutputType(source),out _);
+        static bool DataContainer(Type t)=>t==typeof(IGH_Goo) || t==typeof(GH_ObjectWrapper);
+        static bool GeometryType(Type t)=>typeof(IGH_GeometricGoo).IsAssignableFrom(t);
+        // Only relax matching for the user's explicit single-component choice.
+        // Keep this separate from ranking, learning and the saved-group path.
+        static int SmartScore(Type declared,Type other,Type output,IGH_Param input,int fit){
+            bool geometry=declared==typeof(IGH_GeometricGoo);
+            bool data=DataContainer(declared);
+            if(fit>=2 && !Broad(output))return fit*10;
+            if(geometry && GeometryType(other))return 9;
+            if(fit>0)return 8;
+            if(geometry && DataContainer(other))return 7;
+            if(data || geometry)return 1;
+            // A typed input dragged backwards may be supplied by a newly
+            // created, still-empty container. Never relax two concrete types.
+            if(DataContainer(output) && Broad(output))return 2;
+            if(output==typeof(IGH_GeometricGoo) && GeometryType(input.Type))return 3;
+            return 0;
+        }
+        static IGH_Param MatchPorts(IGH_DocumentObject obj,IGH_Param source,bool reverse,bool freeOnly,Type from,out bool fallback)
         {
+            fallback=false;
+            if(reverse && source.SourceCount!=0)return null;
+            if(obj is IGH_Param && obj.Attributes!=null &&
+                !(reverse?obj.Attributes.HasOutputGrip:obj.Attributes.HasInputGrip))return null;
+            bool smart=!freeOnly && Preferences.Current.SmartConnections;
             var ports=new List<IGH_Param>();
             int best=0;
             foreach(var candidate in Ports(obj,reverse)){
-                if(freeOnly && (reverse?candidate.Recipients.Count!=0:candidate.SourceCount!=0))continue;
-                int score=candidate.GetType()==source.GetType()?3:
-                    reverse?Fit(candidate.Type,source.Type):Fit(source.Type,candidate.Type);
-                if(score==1 && (reverse?source:candidate).Type==typeof(IGH_Goo) &&
-                   !((reverse?source:candidate) is Grasshopper.Kernel.Parameters.Param_GenericObject))continue;
+                if(!reverse && candidate.SourceCount!=0)continue;
+                if(freeOnly && reverse && candidate.Recipients.Count!=0)continue;
+                var output=reverse?OutputType(candidate):from;
+                var input=reverse?source:candidate;
+                int fit=PortScore(output,input);
+                int score=smart?SmartScore(source.Type,reverse?output:input.Type,output,input,fit):fit;
                 // Preserve the existing fallback for groups with no saved boundary.
                 if(score==0 || score<best || (freeOnly && score<3))continue;
                 if(score>best){ports.Clear();best=score;}
@@ -471,7 +864,13 @@ namespace WireSensei
             }
             int choice=Search.Choose(source.Name,ports.Select(x=>x.Name).ToArray(),
                 !reverse && (source is Grasshopper.Kernel.Parameters.Param_Curve ||
-                    source.Type==typeof(GH_Curve) || CurvePrimitive(source.Type)));
+                    from==typeof(GH_Curve) || CurvePrimitive(from)));
+            // A typed tie on a new component (A/B, Start/End, etc.) is
+            // resolved by port order. Never guess a saved group's boundary.
+            if(choice<0 && !freeOnly && ports.Count>0 &&
+                ((!reverse && (best>=(smart?20:2) || ports.All(x=>DataContainer(x.Type)))) ||
+                 (smart && (DataContainer(source.Type)||source.Type==typeof(IGH_GeometricGoo)))))choice=0;
+            fallback=choice>=0 && smart && best<10;
             return choice<0?null:ports[choice];
         }
         static void PlaceGroup(GH_Document doc,IGH_Param source,bool reverse,Collection group,PointF pt)
@@ -514,6 +913,42 @@ namespace WireSensei
             }
             doc.NewSolution(false);
         }
+        static IGH_DocumentObject CreateQuick(QuickCreate recipe){
+            if(recipe.Kind=="Panel")
+                return new Grasshopper.Kernel.Special.GH_Panel();
+            if(recipe.Kind=="Number Slider"){
+                var slider=new Grasshopper.Kernel.Special.GH_NumberSlider();
+                var n=recipe.Numbers;
+                if(n.Length==1)slider.SetInitCode(recipe.Code);
+                else {
+                    var control=slider.Slider;
+                    control.Type=recipe.Precision==0?Grasshopper.GUI.Base.GH_SliderAccuracy.Integer:
+                        Grasshopper.GUI.Base.GH_SliderAccuracy.Float;
+                    control.DecimalPlaces=recipe.Precision;
+                    var min=n[0];var max=n[n.Length-1];
+                    if(min>=control.Maximum)control.Maximum=max;
+                    control.Minimum=min;control.Maximum=max;
+                    slider.SetSliderValue(n.Length==3?n[1]:min);
+                }
+                return slider;
+            }
+            if(recipe.Kind!="Expression")return null;
+            var server=Instances.ComponentServer;
+            var proxy=server.ObjectProxies.FirstOrDefault(x=>!x.Obsolete &&
+                x.Desc?.Name=="Expression" && x.Type?.FullName=="MathComponents.ExpressionComponents.Component_Expression");
+            if(proxy==null)return null;
+            var expr=server.EmitObject(proxy.Guid) as IGH_Component;
+            if(expr==null || expr.Params.Input.Count==0)return null;
+            // Configure only the native expression component on intentional placement.
+            while(expr.Params.Input.Count>1)
+                if(!expr.Params.UnregisterInputParameter(expr.Params.Input.Last()))return null;
+            expr.Params.Input[0].NickName=recipe.Variable;
+            expr.Params.OnParametersChanged();
+            var property=expr.GetType().GetProperty("Expression");
+            if(property==null || !property.CanWrite || property.PropertyType!=typeof(string))return null;
+            property.SetValue(expr,recipe.Code);
+            return expr;
+        }
         void Place(GH_Document doc, IGH_Param source,bool reverse,Entry entry,PointF pt)
         {
             try {
@@ -527,26 +962,71 @@ namespace WireSensei
                     canvas.Refresh();
                     return;
                 }
-                var obj=Instances.ComponentServer.EmitObject(entry.Id);
+                // Creating or adding a component can expire upstream solution data.
+                var from=source==null || reverse?null:OutputType(source);
+                var obj=entry.Recipe==null?Instances.ComponentServer.EmitObject(entry.Id):CreateQuick(entry.Recipe);
                 if(obj==null){
                     MessageBox.Show(entry.Name+" is unavailable. Check that its library is installed.","WireSensei");
                     return;
                 }
                 obj.CreateAttributes();
+                if(entry.Recipe?.Kind=="Panel" && obj is Grasshopper.Kernel.Special.GH_Panel quickPanel)
+                    quickPanel.SetInitCode(entry.Recipe.Code);
                 obj.Attributes.Pivot=pt;
-                var port=source==null?null:Match(obj,source,reverse,false);
-                // Only an explicit group result may add more than one object.
-                if(!doc.AddObject(obj,false)) return;
-                if(port!=null && (!reverse || source.SourceCount==0))
-                {
-                    var input=reverse?source:port;
-                    input.AddSource(reverse?port:source);
-                    Watch(doc,reverse?port:source,input);
-                    input.ExpireSolution(false);
+                var slider=obj as Grasshopper.Kernel.Special.GH_NumberSlider;
+                bool integerInput=reverse && source!=null && (source.Type==typeof(GH_Integer) ||
+                    source is Grasshopper.Kernel.Parameters.Param_Integer);
+                bool numericInput=integerInput || (reverse && source!=null &&
+                    (source.Type==typeof(GH_Number) || source is Grasshopper.Kernel.Parameters.Param_Number));
+                bool numericSlider=numericInput && slider!=null;
+                if(numericSlider){
+                    if(integerInput)
+                        slider.Slider.Type=Grasshopper.GUI.Base.GH_SliderAccuracy.Integer;
+                    // Keep the output on the drop side so a short drag cannot hide the wire.
+                    obj.Attributes.PerformLayout();
+                    var grip=obj.Attributes.OutputGrip;
+                    var pivot=obj.Attributes.Pivot;
+                    obj.Attributes.Pivot=new PointF(pivot.X+pt.X-grip.X,pivot.Y+pt.Y-grip.Y);
+                    obj.Attributes.ExpireLayout();
                 }
+                // Some components rebuild their parameters in AddedToDocument.
+                // Match against the ports that actually ended up on the canvas.
+                if(!doc.AddObject(obj,false)) return;
+                IGH_Param port=null;
+                bool fallback=false;
+                bool occupied=reverse && source!=null && source.SourceCount!=0;
+                try {
+                    if(source!=null && !occupied){
+                        if(numericSlider)port=slider;
+                        else if(obj is Grasshopper.Kernel.Special.GH_Panel panel &&
+                            (!reverse || (numericInput && entry.Recipe?.CanSupplyNumber(integerInput)==true)))port=panel;
+                        else if(!reverse && entry.Recipe?.Kind=="Expression" && obj is IGH_Component expr)
+                            port=expr.Params.Input[0];
+                        else port=MatchPorts(obj,source,reverse,false,from,out fallback);
+                        if(port!=null){
+                            var input=reverse?source:port;
+                            var output=reverse?port:source;
+                            input.AddSource(output);
+                            Watch(doc,output,input);
+                            input.ExpireSolution(false);
+                        }
+                    }
+                }catch(Exception ex){Report(ex);}
                 // Capture the complete placement including its incoming or outgoing wire.
                 doc.UndoUtil.RecordAddObjectEvent("WireSensei placement",obj);
                 doc.NewSolution(false);
+                if(source!=null){
+                    string result=occupied?"existing source preserved":port==null?"no unique compatible socket":
+                        (reverse?source:port).Sources.Contains(reverse?port:source)?"connected":"connection not retained";
+                    string target=obj.Name+(port==null?"":" / "+port.Name+" ("+port.TypeName+")");
+                    string start=source.Name+" ("+source.TypeName+")";
+                    Options.LastTiming+="\n"+(reverse?target+" → "+start:start+" → "+target)+": "+result;
+                    if(fallback)Options.LastTiming+=" (Smart connections fallback)";
+                    if(!reverse)Options.LastTiming+="\nSource type: "+source.Type.Name+" → "+from?.Name+
+                        " · items after solve: "+source.VolatileDataCount;
+                    if(port==null && !occupied)Options.LastTiming+="\nAvailable sockets: "+
+                        string.Join(", ",Ports(obj,reverse).Select(x=>x.Name+" ("+x.Type.Name+")"));
+                }
                 canvas.Refresh();
             } catch(Exception ex) { Report(ex); }
         }

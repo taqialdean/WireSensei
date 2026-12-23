@@ -1,6 +1,6 @@
-﻿// WireSensei by Taqieddin · https://github.com/taqialdean/WireSensei
+// WireSensei by Taqieddin · https://github.com/taqialdean/WireSensei
 // Copyright © Taqieddin. GNU GPL v3 only. See LICENSE and NOTICE for
-// section 7 attribution terms and additional permission for Rhino 9 and Grasshopper 1.
+// section 7 attribution terms and linking permission for Grasshopper 1 with Rhino 8 or 9.
 using System;
 using System.Collections.Generic;
 using System.IO;

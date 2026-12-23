@@ -1,6 +1,6 @@
-﻿// WireSensei by Taqieddin · https://github.com/taqialdean/WireSensei
+// WireSensei by Taqieddin · https://github.com/taqialdean/WireSensei
 // Copyright © Taqieddin. GNU GPL v3 only. See LICENSE and NOTICE for
-// section 7 attribution terms and additional permission for Rhino 9 and Grasshopper 1.
+// section 7 attribution terms and linking permission for Grasshopper 1 with Rhino 8 or 9.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -48,6 +48,14 @@ namespace WireSensei
                 var body=obj.FindChunk("Container");
                 if(body==null || owner==Guid.Empty)continue;
                 var ports=body.FindChunk("ParameterData")??body;
+                if(ports==body && body.ItemExists("InstanceGuid") &&
+                    !body.Chunks.Cast<GH_IReader>().Any(c=>c.Name=="param_output" || c.Name=="param_input" ||
+                        c.Name=="OutputParam" || c.Name=="InputParam")){
+                    outputs[body.GetGuid("InstanceGuid")]=Tuple.Create(owner,0);
+                    foreach(var item in body.Items)
+                        if(item.Name=="Source" && item.Index>=0)
+                            inputs.Add(Tuple.Create(owner,0,body.GetGuid("Source",item.Index)));
+                }
                 foreach(GH_IReader port in ports.Chunks){
                     if(port.Index<0)continue;
                     if(port.Name=="param_output" || port.Name=="OutputParam"){

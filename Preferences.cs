@@ -1,6 +1,6 @@
-﻿// WireSensei by Taqieddin · https://github.com/taqialdean/WireSensei
+// WireSensei by Taqieddin · https://github.com/taqialdean/WireSensei
 // Copyright © Taqieddin. GNU GPL v3 only. See LICENSE and NOTICE for
-// section 7 attribution terms and additional permission for Rhino 9 and Grasshopper 1.
+// section 7 attribution terms and linking permission for Grasshopper 1 with Rhino 8 or 9.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -57,13 +57,31 @@ namespace WireSensei
         public int Port,Files;
         public bool Reverse;
     }
+    public sealed class Swatch
+    {
+        public string Name;
+        public int Paper,Ink,Highlight;
+        public override string ToString()=>Name;
+        internal static int Blend(int value,Color bg){
+            var c=Color.FromArgb(value);
+            int Mix(int a,int b)=>(a*c.A+b*(255-c.A)+127)/255;
+            return Color.FromArgb(Mix(c.R,bg.R),Mix(c.G,bg.G),Mix(c.B,bg.B)).ToArgb();
+        }
+        internal Theme Render(){
+            int paper=Paper | unchecked((int)0xff000000);
+            var bg=Color.FromArgb(paper);
+            return new Theme(Name,paper,Blend(Ink,bg),Blend(Highlight,bg),Color.FromArgb(Paper).A);
+        }
+    }
     public sealed class Preferences
     {
         public bool Enabled=true;
+        public bool SmartConnections=true;
         public bool StatisticalRanking=true;
         public bool ContinuousLearning=false;
         public List<LearnedTip> Learned=new List<LearnedTip>();
-        public int Shortcut;
+        public int Shortcut=4,CustomKey,Layout=1;
+        public List<Swatch> Styles=new List<Swatch>();
         public List<Pin> Pins=new List<Pin>();
         internal string FavoritesToken=>Groups.Any(x=>x.Alias=="fv")?"@:fv":"@fv";
         // Keep the 0.6 XML format. Old contextual records are inert for rollback.
@@ -77,7 +95,21 @@ namespace WireSensei
         public List<Collection> Groups=new List<Collection>();
         internal static readonly string FileName=Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"WireSensei","options.xml");
-        internal static Preferences Current=Load(FileName);
+        internal Preferences Copy()=>(Preferences)MemberwiseClone();
+        public bool PresetsAdded;
+        internal static Preferences Current=WithDefaults(Load(FileName));
+        internal static Preferences WithDefaults(Preferences p){
+            if(p.PresetsAdded)return p;
+            using(var stream=typeof(Preferences).Assembly.GetManifestResourceStream("WireSensei.Presets")){
+                if(stream==null)return p;
+                var templates=(List<Collection>)new XmlSerializer(typeof(List<Collection>)).Deserialize(stream);
+                foreach(var group in templates)
+                    if(p.CanUse(group.Alias) && !p.Groups.Any(g=>string.Equals(g.Name,group.Name,StringComparison.OrdinalIgnoreCase)))
+                        p.Groups.Add(group);
+                p.PresetsAdded=true;
+            }
+            return p;
+        }
         internal bool CanUse(string alias,Collection editing=null) =>
             Regex.IsMatch(alias??"", @"\A[a-z0-9_-]{1,24}\z") &&
             !new[]{"cr","tr","gr"}.Contains(alias) &&
@@ -94,8 +126,11 @@ namespace WireSensei
                     DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=33554432}))
                 {
                     var p=(Preferences)new XmlSerializer(typeof(Preferences)).Deserialize(reader);
-                    if(p.Theme<0 || p.Theme>6) p.Theme=0;
-                    if(p.Shortcut<0 || p.Shortcut>3)p.Shortcut=0;
+                    p.Styles.RemoveAll(x=>x==null || string.IsNullOrWhiteSpace(x.Name));
+                    if(p.Layout<0 || p.Layout>2)p.Layout=1;
+                    // Retire ID 7 without shifting saved user palettes (IDs 8 and up).
+                    if(p.Theme<0 || p.Theme==7 || p.Theme>7+p.Styles.Count) p.Theme=0;
+                    if(p.Shortcut<0 || p.Shortcut>5)p.Shortcut=4;
                     p.Pins.RemoveAll(x=>x==null || x.Id==Guid.Empty || string.IsNullOrEmpty(x.Scope));
                     p.Groups.RemoveAll(g=>g==null || string.IsNullOrWhiteSpace(g.Name) ||
                         g.Members==null || !p.CanUse(g.Alias,g));
@@ -117,6 +152,15 @@ namespace WireSensei
                     File.Replace(temp,path,backup);
                 } else File.Move(temp,path);
             } finally { if(File.Exists(temp)) File.Delete(temp); }
+        }
+        internal List<Entry> Query(List<Entry> entries,string input,bool reverse,Func<string,List<Entry>,List<Entry>> native)
+        {
+            var term=input.Trim();
+            if(term.Length==0 || term.StartsWith("@"))return Results(entries,input,reverse);
+            var recipe=QuickCreate.Parse(input);
+            if(recipe!=null)return new List<Entry>{recipe.Row()};
+            var local=Results(entries,input,reverse);
+            return native==null?local:Search.Merge(local,native(term,local));
         }
         internal List<Entry> Results(List<Entry> entries,string input,bool reverse=false)
         {
@@ -156,8 +200,10 @@ namespace WireSensei
         internal readonly string Name;
         internal readonly Color Paper,Ink,Highlight,Soft;
         internal static Color RGB(int n)=>Color.FromArgb(255,(n>>16)&255,(n>>8)&255,n&255);
-        internal Theme(string name,int paper,int ink,int highlight)
+        internal readonly byte Opacity;
+        internal Theme(string name,int paper,int ink,int highlight,byte opacity=255)
         {
+            Opacity=opacity;
             Name=name; Paper=RGB(paper); Ink=RGB(ink); Highlight=RGB(highlight);
             Soft=Color.FromArgb((Paper.R*2+Highlight.R)/3,(Paper.G*2+Highlight.G)/3,(Paper.B*2+Highlight.B)/3);
         }
@@ -172,7 +218,9 @@ namespace WireSensei
         internal static Theme Active {
             get {
                 var p=Preferences.Current;
-                return p.Theme<6 ? Presets[p.Theme] : new Theme("Custom",p.Paper,p.Ink,p.Highlight);
+                if(p.Theme>=8 && p.Theme<8+p.Styles.Count)return p.Styles[p.Theme-8].Render();
+                return p.Theme==6?new Theme("Custom",p.Paper,p.Ink,p.Highlight):
+                    Presets[p.Theme>=0 && p.Theme<Presets.Length?p.Theme:0];
             }
         }
     }

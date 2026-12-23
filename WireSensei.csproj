@@ -6,10 +6,11 @@
     <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
     <OutputPath>bin\</OutputPath>
     <TargetExt>.gha</TargetExt>
-    <Rhino9 Condition="'$(Rhino9)'==''">G:\Program Files\Rhino 9</Rhino9>
-    <Rhino9 Condition="!Exists('$(Rhino9)')">$(ProgramFiles)\Rhino 9</Rhino9>
+    <Rhino8 Condition="'$(Rhino8)'==''">G:\Program Files\Rhino 8</Rhino8>
+    <Rhino8 Condition="!Exists('$(Rhino8)')">$(ProgramFiles)\Rhino 8</Rhino8>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Presets.xml"><LogicalName>WireSensei.Presets</LogicalName></EmbeddedResource>
     <Compile Include="Plugin.cs"/><Compile Include="GroupTemplate.cs"/>
     <Compile Include="Palette.cs"/><Compile Include="Preferences.cs"/><Compile Include="Options.cs"/><Reference Include="System.Xml"/>
     <Compile Include="Search.cs"/>
@@ -24,13 +25,13 @@
     <Reference Include="System.Core"/>
     <Reference Include="System.Drawing"/>
     <Reference Include="System.Windows.Forms"/>
-    <Reference Include="Grasshopper"><HintPath>$(Rhino9)\Plug-ins\Grasshopper\Grasshopper.dll</HintPath><Private>False</Private></Reference>
-    <Reference Include="GH_IO"><HintPath>$(Rhino9)\Plug-ins\Grasshopper\GH_IO.dll</HintPath><Private>False</Private></Reference>
-    <Reference Include="RhinoCommon"><HintPath>$(Rhino9)\System\RhinoCommon.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="Grasshopper"><HintPath>$(Rhino8)\Plug-ins\Grasshopper\Grasshopper.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="GH_IO"><HintPath>$(Rhino8)\Plug-ins\Grasshopper\GH_IO.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="RhinoCommon"><HintPath>$(Rhino8)\System\RhinoCommon.dll</HintPath><Private>False</Private></Reference>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets"/>
   <Target Name="Build">
-    <Exec Command="build.cmd" WorkingDirectory="$(MSBuildProjectDirectory)" EnvironmentVariables="CSC=$(MSBuildToolsPath)\Roslyn\csc.exe;RHINO9=$(Rhino9)"/>
+    <Exec Command="build.cmd" WorkingDirectory="$(MSBuildProjectDirectory)" EnvironmentVariables="CSC=$(MSBuildToolsPath)\Roslyn\csc.exe;RHINO8=$(Rhino8)"/>
   </Target>
 </Project>
 

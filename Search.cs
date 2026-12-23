@@ -1,9 +1,11 @@
-﻿// WireSensei by Taqieddin · https://github.com/taqialdean/WireSensei
+// WireSensei by Taqieddin · https://github.com/taqialdean/WireSensei
 // Copyright © Taqieddin. GNU GPL v3 only. See LICENSE and NOTICE for
-// section 7 attribution terms and additional permission for Rhino 9 and Grasshopper 1.
+// section 7 attribution terms and linking permission for Grasshopper 1 with Rhino 8 or 9.
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace WireSensei
 {
@@ -11,8 +13,53 @@ namespace WireSensei
     {
         public Guid Id { get; set; }
         public string Name, Category, Nick;
+        public QuickCreate Recipe;
+        internal string Words,Compact,Initials;
         public int Priority; public Collection Group;
         public override string ToString() => Name + "   /   " + Category;
+    }
+
+    internal sealed class QuickCreate
+    {
+        internal string Kind,Code,Variable;
+        internal decimal[] Numbers;
+        internal int Precision;
+        static readonly Regex expression=new Regex(@"^f\s*\(\s*([a-zA-Z][a-zA-Z0-9_]*)\s*\)\s*=\s*(.+)$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+        static readonly Regex number=new Regex(@"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$",RegexOptions.CultureInvariant);
+        internal bool CanSupplyNumber(bool integer){
+            if(Kind!="Panel")return false;
+            var value=Code.Trim();
+            if(integer)return int.TryParse(value,NumberStyles.Integer,CultureInfo.InvariantCulture,out _);
+            return number.IsMatch(value) && double.TryParse(value,NumberStyles.Float,CultureInfo.InvariantCulture,out var n)
+                && !double.IsInfinity(n);
+        }
+        internal static QuickCreate Parse(string text){
+            var q=text.TrimStart();
+            if(q.StartsWith("//",StringComparison.Ordinal) || q.StartsWith("\"",StringComparison.Ordinal))
+                return new QuickCreate{Kind="Panel",Code=q.Substring(q[0]=='/'?2:1)};
+            q=q.TrimEnd();
+            if(q.Length==0 || q.Length>2048)return null;
+            if(q[0]=='f'||q[0]=='F'){
+                var match=expression.Match(q);
+                if(match.Success)return new QuickCreate{Kind="Expression",Code=match.Groups[2].Value,Variable=match.Groups[1].Value};
+            }
+            if(!char.IsDigit(q[0]) && "+-.".IndexOf(q[0])<0)return null;
+            string[] parts=q.Split(new[]{q.Contains("<")?"<":".."},StringSplitOptions.None);
+            if(parts.Length>3)return null;
+            var values=new decimal[parts.Length];
+            int digits=0;
+            for(int i=0;i<parts.Length;i++){
+                var n=parts[i].Trim();
+                if(!number.IsMatch(n)||!decimal.TryParse(n,NumberStyles.AllowDecimalPoint|NumberStyles.AllowLeadingSign,
+                    CultureInfo.InvariantCulture,out values[i]))return null;
+                if(i>0 && values[i]<values[i-1])return null;
+                int dot=n.IndexOf('.');
+                if(dot>=0)digits=Math.Max(digits,n.Length-dot-1);
+            }
+            if(digits>16 || (values.Length>1 && values[0]==values.Last()))return null;
+            return new QuickCreate{Kind="Number Slider",Code=q,Numbers=values,Precision=digits};
+        }
+        internal Entry Row()=>new Entry{Name=Kind,Nick="",Category=Code.Length==0?"Create":Code,Recipe=this};
     }
 
     internal sealed class Context
@@ -186,6 +233,7 @@ namespace WireSensei
         internal ResultCache Fork()=>new ResultCache(this);
         internal ResultCache(List<Entry> catalog)
         {
+            foreach(var entry in catalog)Search.Index(entry);
             Suggestions=new SocketSuggestions(catalog);
             var empty=new Dictionary<Guid,int>();
             var names=catalog.ToLookup(e=>e.Name,StringComparer.OrdinalIgnoreCase);
@@ -241,7 +289,8 @@ namespace WireSensei
         {
             scores.TryGetValue(entry.Id,out int priority);
             if(priority==entry.Priority)return entry;
-            return new Entry{Id=entry.Id,Name=entry.Name,Nick=entry.Nick,Category=entry.Category,Priority=priority};
+            return new Entry{Id=entry.Id,Name=entry.Name,Nick=entry.Nick,Category=entry.Category,Priority=priority,
+                Words=entry.Words,Compact=entry.Compact,Initials=entry.Initials};
         }
         // Both directions use the same test on the opposite side.
         public static int Priority(IEnumerable<Type> ports, Type source)
@@ -253,6 +302,52 @@ namespace WireSensei
             return 0;
         }
 
+        // Explicit aliases are added by the host before these strong local matches.
+        static bool StandardTab(Entry x){
+            switch(x.Category){
+                case "Params":case "Maths":case "Sets":case "Vector":case "Curve":
+                case "Surface":case "Mesh":case "Intersect":case "Transform":case "Display":
+                    return true;
+                default:return false;
+            }
+        }
+        internal static IEnumerable<Entry> StrongMatches(List<Entry> local,string text){
+            return StrongCandidates(local,text)
+                .OrderByDescending(x=>string.Equals(x.Name,text,StringComparison.OrdinalIgnoreCase))
+                .ThenByDescending(StandardTab);
+        }
+        static IEnumerable<Entry> StrongCandidates(List<Entry> local,string text){
+            var folded=Fold(text);
+            if(folded.Length==0)yield break;
+            string solid=folded.StartsWith("boolean ",StringComparison.Ordinal)
+                ?"solid "+folded.Substring(8):null;
+            foreach(var x in local){
+                if(string.Equals(x.Name,text,StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(x.Nick,text,StringComparison.OrdinalIgnoreCase) ||
+                   (solid!=null && string.Equals(x.Name,solid,StringComparison.OrdinalIgnoreCase)) ||
+                   (x.Name!=null && x.Name.Contains("|") && Fold(x.Name)==folded))
+                    yield return x;
+            }
+        }
+        internal static List<Entry> Merge(List<Entry> local,IEnumerable<Entry> native){
+            var seen=new HashSet<Guid>();
+            return native.Concat(local).Where(x=>x!=null && (x.Id==Guid.Empty || seen.Add(x.Id))).ToList();
+        }
+        static string Fold(string s){
+            return string.Join(" ",(s??"").ToLowerInvariant().Split(
+                new[]{' ','\t','|','/','-','_','(',')',',','.'},StringSplitOptions.RemoveEmptyEntries));
+        }
+        internal static void Index(Entry x){
+            if(x.Words!=null)return;
+            string words=Fold(x.Name);
+            x.Compact=words.Replace(" ","");
+            x.Initials=string.Concat(words.Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries).Select(w=>w[0]));
+            string extra="";
+            if((x.Name??"").Contains("|") || words.Contains("intersect"))extra+=" intersect intersection";
+            if(words.Contains("union") || words.Contains("difference") || words.Contains("intersection") ||
+               words=="and" || words=="or" || words=="xor" || words=="not")extra+=" boolean";
+            x.Words=words+" "+Fold(x.Nick)+extra;
+        }
         public static IEnumerable<Entry> Find(IEnumerable<Entry> entries, string query)
         {
             string q = query.Trim();
@@ -266,11 +361,29 @@ namespace WireSensei
                 entries = entries.Where(x => category.Equals(x.Category, cmp));
                 q = q.Substring(alias.Length).Trim();
             }
-            return entries.Where(x => x.Name.IndexOf(q, cmp) >= 0 || x.Nick.IndexOf(q, cmp) >= 0)
-                .OrderByDescending(x => q.Length > 0 && (x.Name.Equals(q, cmp) || x.Nick.Equals(q, cmp)))
-                .ThenByDescending(x => x.Priority)
-                .ThenByDescending(x => x.Name.StartsWith(q, cmp))
-                .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase);
+            var folded=Fold(q);
+            var compact=folded.Replace(" ","");
+            var tokens=folded.Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);
+            var numeric=tokens.Where(t=>t.All(char.IsDigit)).ToArray();
+            int Score(Entry x){
+                if(q.Length==0)return 1;
+                if(string.Equals(x.Name,q,cmp)||string.Equals(x.Nick,q,cmp))return 8;
+                if((x.Name??"").StartsWith(q,cmp))return 6;
+                if((x.Name??"").IndexOf(q,cmp)>=0 || (x.Nick??"").IndexOf(q,cmp)>=0)return 4;
+                if(compact.Length<2)return 0;
+                Index(x);
+                if(x.Compact==compact)return 7;
+                if(x.Initials==compact)return 5;
+                if(x.Compact.StartsWith(compact,StringComparison.Ordinal))return 3;
+                foreach(string token in tokens)if(!x.Words.Contains(token))return 0;
+                foreach(string token in numeric)
+                    if(!(" "+x.Words).Contains(" "+token))return 0;
+                return 2;
+            }
+            return entries.Select(x=>(Item:x,Weight:Score(x))).Where(x=>x.Weight>0)
+                .OrderByDescending(x=>x.Weight)
+                .ThenByDescending(x=>x.Item.Priority)
+                .ThenBy(x=>x.Item.Name,StringComparer.OrdinalIgnoreCase).Select(x=>x.Item);
         }
     }
 }

@@ -1,11 +1,11 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-if not defined RHINO9 set "RHINO9=G:\Program Files\Rhino 9"
-if not exist "%RHINO9%\System\RhinoCommon.dll" set "RHINO9=%ProgramFiles%\Rhino 9"
-set "GH=%RHINO9%\Plug-ins\Grasshopper"
+if not defined RHINO8 set "RHINO8=G:\Program Files\Rhino 8"
+if not exist "%RHINO8%\System\RhinoCommon.dll" set "RHINO8=%ProgramFiles%\Rhino 8"
+set "GH=%RHINO8%\Plug-ins\Grasshopper"
 if not exist "%GH%\Grasshopper.dll" (
- echo Set RHINO9 to your Rhino 9 folder.
+ echo Set RHINO8 to your Rhino 8 folder.
  exit /b 1
 )
 if not defined CSC set "CSC=%ProgramFiles(x86)%\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe"

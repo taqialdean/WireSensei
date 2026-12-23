@@ -1,6 +1,6 @@
-﻿// WireSensei by Taqieddin · https://github.com/taqialdean/WireSensei
+// WireSensei by Taqieddin · https://github.com/taqialdean/WireSensei
 // Copyright © Taqieddin. GNU GPL v3 only. See LICENSE and NOTICE for
-// section 7 attribution terms and additional permission for Rhino 9 and Grasshopper 1.
+// section 7 attribution terms and linking permission for Grasshopper 1 with Rhino 8 or 9.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -58,17 +58,17 @@ namespace WireSensei
             var live=new HashSet<Tuple<Guid,string>>();
             void Count(string s){totals.TryGetValue(s,out var n);totals[s]=n+1;}
             foreach(var w in Uses){
-                Count(w.Forward);Count(w.Backward);
                 live.Add(Tuple.Create(w.Document,w.Forward));
                 live.Add(Tuple.Create(w.Document,w.Backward));
             }
             foreach(var d in Documents)foreach(var v in d.Votes)
                 if(!live.Contains(Tuple.Create(d.Id,v)))Count(v);
-            // Old aggregate profiles have no provenance. A floor avoids counting them twice.
+            // Legacy imports may overlap re-imported definitions, but predate live recording.
             foreach(var t in Legacy){
                 string key=Vote(t.Owner,t.Port,t.Reverse,t.Target);
                 totals.TryGetValue(key,out var n);totals[key]=Math.Max(t.Files,n);
             }
+            foreach(var w in Uses){Count(w.Forward);Count(w.Backward);}
             return totals.OrderByDescending(x=>x.Value).ThenBy(x=>x.Key,StringComparer.Ordinal)
                 .Select(x=>{var t=Parse(x.Key);t.Files=x.Value;return t;}).ToList();
         }

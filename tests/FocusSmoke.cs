@@ -1,6 +1,6 @@
-﻿// WireSensei by Taqieddin · https://github.com/taqialdean/WireSensei
+// WireSensei by Taqieddin · https://github.com/taqialdean/WireSensei
 // Copyright © Taqieddin. GNU GPL v3 only. See LICENSE and NOTICE for
-// section 7 attribution terms and additional permission for Rhino 9 and Grasshopper 1.
+// section 7 attribution terms and linking permission for Grasshopper 1 with Rhino 8 or 9.
 using System;
 using System.Drawing;
 using System.Windows.Forms;
@@ -45,8 +45,23 @@ namespace WireSensei {
                 Application.DoEvents();
                 var query=p.Controls.OfType<TextBox>().Single();
                 if(p.Controls.OfType<Button>().Any(b=>b.Text=="Pin" || b.Text=="Unpin") ||
-                    !p.Controls.OfType<Button>().Any(b=>b.Text.Contains("@fv")))
+                    !p.Controls.OfType<Button>().Any(b=>b.Text=="★" && (string)b.Tag=="@fv"))
                     throw new Exception("Unexpected favorites controls");
+                p.Open(canvas,new Point(25,25));
+                p.Controls.OfType<Button>().Single(b=>b.Text=="★").PerformClick();
+                if(query.Text.Trim()!="@fv")throw new Exception("Favorites filter");
+                p.Dismiss();
+                int early=0;
+                p.Prepare(new List<Entry>(),"Integer",true,null);
+                p.BeginLoading();
+                p.Open(canvas,new Point(25,25));
+                query.Text="//99";
+                SendToTestBox(query,Keys.Enter);
+                if(!p.Visible || early!=0)throw new Exception("Premature pick");
+                p.Prepare(data,"Integer",true,x=>{if(x.Recipe?.Code=="99")early++;});
+                Application.DoEvents();
+                if(early!=1 || p.Visible)throw new Exception("Lost startup Enter");
+                Console.WriteLine("Startup text and Enter retained");
                 for(int i=0;i<60;i++){
                     editor.ClientSize=new Size(850,i%2==0?325:600);
                     p.Prepare(data,"Curve",false,x=>picked++);

@@ -1,6 +1,6 @@
-﻿// WireSensei by Taqieddin · https://github.com/taqialdean/WireSensei
+// WireSensei by Taqieddin · https://github.com/taqialdean/WireSensei
 // Copyright © Taqieddin. GNU GPL v3 only. See LICENSE and NOTICE for
-// section 7 attribution terms and additional permission for Rhino 9 and Grasshopper 1.
+// section 7 attribution terms and linking permission for Grasshopper 1 with Rhino 8 or 9.
 using System;
 using System.IO;
 using System.Linq;
@@ -19,6 +19,7 @@ namespace WireSensei
         static bool importing;
         static int files,uses;
         static string error;
+        static event Action Updated;
         internal static void Start(){Commit(null);}
         internal static void Commit(LearningProfile delta,bool direct=false,bool reset=false,bool notify=false){
             var editor=Instances.DocumentEditor;
@@ -30,6 +31,7 @@ namespace WireSensei
                     var next=profile.Scores();
                     editor.BeginInvoke((Action)(()=>{
                         error=null;Scores=next;files=profile.Documents.Count;uses=profile.Uses.Count;
+                        Updated?.Invoke();
                         Startup.Active()?.Schedule();
                         if(reset){
                             P.Learned.Clear();
@@ -40,6 +42,7 @@ namespace WireSensei
                 }catch(Exception ex){
                     if(!editor.IsDisposed && editor.IsHandleCreated)editor.BeginInvoke((Action)(()=>{
                         error=ex.Message;
+                        Updated?.Invoke();
                         if(notify)MessageBox.Show(editor,error,"Profile update failed");
                         else Rhino.RhinoApp.WriteLine("WireSensei learning: "+error);
                     }));
@@ -86,12 +89,28 @@ namespace WireSensei
                 var table=new ListView{Dock=DockStyle.Fill,View=View.Details,FullRowSelect=true};
                 table.Columns.Add("Component",215);table.Columns.Add("Drag from",105);
                 table.Columns.Add("Suggested component",300);table.Columns.Add("Count",80);
-                foreach(var t in Scores.Take(1000))table.Items.Add(new ListViewItem(new[]{Name(t.Owner),
-                    (t.Reverse?"Input ":"Output ")+(t.Port+1),Name(t.Target),t.Files.ToString()}));
                 f.Controls.Add(table);
-                f.Controls.Add(new Label{Dock=DockStyle.Top,Height=50,Text=error??(Summary()+
-                    "\nShowing the top 1,000 directions. Two votes qualify a suggestion. Socket numbers start at 1.")});
-                f.ShowDialog(Instances.DocumentEditor);
+                var header=new Label{Dock=DockStyle.Top,Height=50};
+                f.Controls.Add(header);
+                var filter=new TextBox{Dock=DockStyle.Top,AccessibleName="Filter recorded connections"};
+                f.Controls.Add(filter);
+                header.SendToBack();
+                void Reload(){
+                    table.BeginUpdate();
+                    try{
+                        header.Text=error??(Summary()+"\nFilter by component below. Showing up to 1,000 matches. Recording "+(P.ContinuousLearning?"on":"off")+".");
+                        table.Items.Clear();
+                        var term=filter.Text.Trim();
+                        foreach(var t in Scores.Where(t=>term.Length==0 ||
+                            Name(t.Owner).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0 ||
+                            Name(t.Target).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0).Take(1000))
+                            table.Items.Add(new ListViewItem(new[]{Name(t.Owner),
+                            (t.Reverse?"Input ":"Output ")+(t.Port+1),Name(t.Target),t.Files.ToString()}));
+                    }finally{table.EndUpdate();}
+                }
+                filter.TextChanged+=(s,e)=>Reload();
+                Reload();Updated+=Reload;
+                try{f.ShowDialog(Instances.DocumentEditor);}finally{Updated-=Reload;}
             }
         }
         static bool Reserved(string path){

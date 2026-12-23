@@ -1,8 +1,9 @@
-﻿// WireSensei by Taqieddin · https://github.com/taqialdean/WireSensei
+// WireSensei by Taqieddin · https://github.com/taqialdean/WireSensei
 // Copyright © Taqieddin. GNU GPL v3 only. See LICENSE and NOTICE for
-// section 7 attribution terms and additional permission for Rhino 9 and Grasshopper 1.
+// section 7 attribution terms and linking permission for Grasshopper 1 with Rhino 8 or 9.
 using System;
 using System.Linq;
+using System.Drawing;
 using System.Collections.Generic;
 using WireSensei;
 
@@ -124,9 +125,70 @@ class Tests
             var invalid=FileVote(doc,13,"bad");
             try{Save(invalid);Check(false);}catch(System.IO.InvalidDataException){}
             Check(LearningProfile.Read(path).Scores().First().Files==7);
+            Check(Save(live).Scores().First().Files==9);
+            Check(Save(live).Scores().First().Files==9);
+            Check(LearningProfile.Read(path).Scores().First().Files==9);
         }finally{System.IO.File.Delete(path);}
         Console.WriteLine("Incremental imports, edits, duplicate wires, restart, legacy scores, merge and reset passed");
     }
+    static void CheckCompatibility(){
+        var slider=QuickCreate.Parse("0.5<5<5.000");
+        Check(slider.Kind=="Number Slider" && slider.Precision==3);
+        Check(slider.Numbers.SequenceEqual(new[]{0.5m,5m,5m}));
+        Check(QuickCreate.Parse("-3 < 0 < 2.50").Precision==2);
+        Check(QuickCreate.Parse("0..5..10").Numbers[1]==5);
+        Check(QuickCreate.Parse("1<10").Numbers.Length==2);
+        Check(QuickCreate.Parse(".50").Precision==2);
+        Check(QuickCreate.Parse("7").Numbers[0]==7);
+        foreach(var q in new[]{"","5<","0<6<5","5<5","1<2<3<4","f(x)=","@gr","1+1","Mesh | Plane","/"})
+            Check(QuickCreate.Parse(q)==null);
+        var formula=QuickCreate.Parse("f(x)=x*x^2");
+        Check(formula.Kind=="Expression" && formula.Variable=="x" && formula.Code=="x*x^2");
+        Check(QuickCreate.Parse("F(t) = t + 1").Variable=="t");
+        Check(QuickCreate.Parse("\"").Code=="");
+        Check(QuickCreate.Parse("//").Code=="");
+        Check(QuickCreate.Parse("//hello  ").Code=="hello  ");
+        var panel99=QuickCreate.Parse("//99");
+        Check(panel99.Kind=="Panel" && panel99.Code=="99");
+        Check(panel99.CanSupplyNumber(true) && panel99.CanSupplyNumber(false));
+        Check(QuickCreate.Parse("//-0.25").CanSupplyNumber(false));
+        Check(!QuickCreate.Parse("//-0.25").CanSupplyNumber(true));
+        Check(!QuickCreate.Parse("//2147483648").CanSupplyNumber(true));
+        foreach(var q in new[]{"//","//hello","//99 mm","//1\n2","//NaN","99"})
+            Check(!QuickCreate.Parse(q).CanSupplyNumber(false));
+        Check(QuickCreate.Parse("\"@gr").Code=="@gr");
+        var mesh=new Entry{Id=Guid.NewGuid(),Name="Mesh | Plane",Nick="MeshPlane"};
+        var diff=new Entry{Id=Guid.NewGuid(),Name="Solid Difference",Nick="SDiff"};
+        var other=new Entry{Id=Guid.NewGuid(),Name="Plane Surface",Nick="PlaneSrf"};
+        var rows=new[]{other,diff,mesh};
+        foreach(var q in new[]{"Mesh | Plane","mesh plane","MP","meshplane","plane mesh","mesh intersect","intersection"})
+            Check(Search.Find(rows,q).First()==mesh);
+        foreach(var q in new[]{"boolean","boolean diff","sDiff","solid diff","sd"})
+            Check(Search.Find(rows,q).First()==diff);
+        Check(Search.Merge(new List<Entry>{other,mesh},new[]{mesh,diff,mesh}).SequenceEqual(new[]{mesh,diff,other}));
+        var prefs=new Preferences();
+        int calls=0;
+        var numbered=new[]{new Entry{Name="Row 42"},new Entry{Name="Row 142"}};
+        Check(Search.Find(numbered,"Row 42").Single()==numbered[0]);
+        var swatch=new Entry{Name="Colour Swatch",Nick="Swatch",Category="Params"};
+        var auto=new Entry{Name="AutoSwatch",Nick="Swatch",Category="MetaHopper"};
+        Check(Search.StrongMatches(new List<Entry>{auto,swatch},"swatch").First()==swatch);
+        Check(Search.StrongMatches(new List<Entry>{swatch,auto},"AutoSwatch").Single()==auto);
+        Check(Search.StrongMatches(rows.ToList(),"boolean difference").Single()==diff);
+        Check(Search.StrongMatches(rows.ToList(),"mesh plane").Single()==mesh);
+        List<Entry> Query(string term)=>prefs.Query(rows.ToList(),term,false,(q,local)=>{
+            calls++;
+            return new List<Entry>{diff,diff};
+        });
+        Check(Query("  ").SequenceEqual(rows));
+        Check(Query("@fv").Count==0 && Query("@gr").Count==0);
+        foreach(var q in new[]{"0.5<5<5.000","f(x)=x*x^2","//","\""})
+            Check(Query(q).Single().Recipe!=null);
+        Check(calls==0);
+        Check(Query("myAlias").Single()==diff && calls==1);
+        Console.WriteLine("Slider ranges, expression, panels, token search and host result merging passed");
+    }
+
     static void Main(string[] args)
     {
         if(args.Length==2 && args[0]=="--check-plugin"){
@@ -154,6 +216,7 @@ class Tests
             Console.WriteLine("Test process CPU affinity: "+process.ProcessorAffinity);
         }
         CheckSuggestions();
+        CheckCompatibility();
         CheckHistory();
         var items = new[] {
             new Entry {Name="Offset Curve", Category="Curve", Nick="Off", Priority=2},
@@ -213,7 +276,9 @@ class Tests
         Check(prefs.Results(entries,"@:me").Single()==meshEntry);
         prefs.Groups.Remove(custom);
         var saved=new Preferences();
-        Check(saved.Enabled && saved.Shortcut==0 && !saved.ContinuousLearning && saved.StatisticalRanking);
+        Check(saved.Enabled && saved.Shortcut==4 && saved.Layout==1 && saved.Theme==0 && !saved.ContinuousLearning && saved.StatisticalRanking);
+        var translucent=new Swatch{Paper=0x70ffffff,Ink=Color.Black.ToArgb(),Highlight=Color.Gray.ToArgb()}.Render();
+        Check(translucent.Opacity==112 && translucent.Paper.ToArgb()==Color.White.ToArgb());
         saved.ToggleFavorite(textEntry);saved.Pins.Add(new Pin{Id=meshEntry.Id,Scope="From Mesh"});
         Check(saved.Results(entries,"@fv").Single()==textEntry);
         Check(saved.Results(entries,"@fv mesh").Count==0);
@@ -230,10 +295,19 @@ class Tests
         Check(starters.Start.First()==first && starters.Fork().Start==starters.Start);
         var file=System.IO.Path.Combine(System.IO.Path.GetTempPath(),Guid.NewGuid()+".xml");
         try {
+            System.IO.File.WriteAllText(file,"<Preferences><Enabled>false</Enabled></Preferences>");
+            var legacy=Preferences.Load(file);
+            Check(!legacy.Enabled && legacy.SmartConnections);
             prefs.Save(file);
+            saved.SmartConnections=false;
             saved.Learned.Add(new LearnedTip{Owner=textEntry.Id,Target=meshEntry.Id,Port=2,Reverse=true,Files=5});
             saved.Enabled=false;saved.Shortcut=2;saved.ToggleFavorite(textEntry);saved.ContinuousLearning=true;saved.StatisticalRanking=false;saved.Save(file);
+            var presets=Preferences.WithDefaults(new Preferences());
+            Check(presets.Groups.Count==8 && presets.Groups.All(g=>g.States.Count==g.Members.Count && g.Members.Count>0));
+            presets.Groups.RemoveAt(0);
+            Check(Preferences.WithDefaults(presets).Groups.Count==7);
             var roundtrip=Preferences.Load(file);
+            Check(!roundtrip.SmartConnections);
             Check(roundtrip.IsFavorite(textEntry.Id) && roundtrip.ContinuousLearning && !roundtrip.StatisticalRanking);
             var stored=roundtrip.Learned.Single();
             Check(stored.Reverse && stored.Port==2 && stored.Owner==textEntry.Id && stored.Target==meshEntry.Id && stored.Files==5);
