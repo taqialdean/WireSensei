@@ -4,9 +4,15 @@
 
 WireSensei suggests components before you type. Drag from an output to find what can use it, or drag backwards from an input to find what can supply it. Choose a result and WireSensei places it on the canvas and tries to connect the matching socket.
 
-**Public beta 0.2.1** · Grasshopper 1 · Rhino 8 and 9 · Windows
+**Public beta 0.2.2** · Grasshopper 1 · Rhino 8 and 9 · Windows
 
-[Download the Windows plugin](https://github.com/taqialdean/WireSensei/releases/download/v0.2.1/WireSensei-0.2.1-Grasshopper-Windows.zip) · [Release notes](https://github.com/taqialdean/WireSensei/releases/tag/v0.2.1) · [Report an issue](https://github.com/taqialdean/WireSensei/issues)
+[Download the Windows plugin](https://github.com/taqialdean/WireSensei/releases/download/v0.2.2/WireSensei-0.2.2-Grasshopper-Windows.zip) · [Release notes](https://github.com/taqialdean/WireSensei/releases/tag/v0.2.2) · [Report an issue](https://github.com/taqialdean/WireSensei/issues)
+
+## What's new in 0.2.2
+
+WireSensei now checks for an empty drop as soon as Grasshopper finishes handling the wire. You can start typing while the component list loads. If Grasshopper completes a connection, search stays closed.
+
+**Try it with Series.** Drag backwards from the unconnected **Count** input to empty canvas, type `//99` and press **Enter**. WireSensei creates a Panel containing `99` and connects it to Count. This also works for Start and Step. Integer inputs need whole numbers. Existing incoming wires stay in place.
 
 ## Try it with Divide Curve
 
@@ -22,11 +28,11 @@ WireSensei considers the data type, component, exact socket and wire direction. 
 
 ## Install
 
-1. Download and extract **WireSensei-0.2.1-Grasshopper-Windows.zip**.
+1. Download and extract **WireSensei-0.2.2-Grasshopper-Windows.zip**. Use one installation method to avoid duplicate copies.
 2. In Grasshopper, open **File → Special Folders → Components Folder**.
 3. Leave the folder open, save your work and close Rhino.
 4. Copy `WireSensei.gha` into that folder, replacing any previous copy.
-5. Restart Rhino, open Grasshopper and look for the **WireSensei** menu.
+5. Restart Rhino and open Grasshopper. Check **WireSensei → About WireSensei** for **0.2.2**.
 
 The same plugin file works in Rhino 8 and 9 on Windows. To uninstall, close Rhino and remove `WireSensei.gha`. Your preferences, groups and learning history stay on your computer.
 
@@ -48,7 +54,7 @@ You can also type a Grasshopper alias, a mathematical operator, `//6` for a pane
 
 Select components on the canvas and choose **WireSensei → Assign group from selection**. Give the group a name and alias. WireSensei saves the layout, component settings, internal wires and connection points.
 
-Eight editable presets are included. Try **Loft + Options** or **Tree Branch + Construct Path**. To recall Loft + Options directly, type the at sign followed by `loft`.
+Eight editable presets are included. Try **Loft+Options** or **TreeBranch+Construct Path**. Type `@loft` to recall Loft+Options directly. Some saved groups need third-party components installed on your computer.
 
 ## Make it yours
 
@@ -73,16 +79,12 @@ If a wire fails to connect, check **WireSensei → Last popup timing**. When [re
 
 ## Build from source
 
-For this beta, use the [0.2.1 source package](https://github.com/taqialdean/WireSensei/releases/download/v0.2.1/WireSensei-0.2.1-Source.zip). It includes the bundled group presets.
+Extract the [0.2.2 source package](https://github.com/taqialdean/WireSensei/releases/download/v0.2.2/WireSensei-0.2.2-Source.zip), also included in the Windows ZIP. It contains the plugin source, build scripts, tests and bundled group presets.
 
 Install Visual Studio 2022 with C# desktop tools, .NET Framework 4.8 targeting files and Rhino 8 with Grasshopper. Run `build.cmd` to run the automated checks and compile `bin\WireSensei.gha`. Set `RHINO8` and `CSC` if your installation paths differ.
 
-## Credits
+## Credits and license
 
-Inspired by the wire search in **Blender Geometry Nodes** and the reusable groups in **Polymita**.
+[WireSensei](https://github.com/taqialdean/WireSensei) by [Taqieddin](https://github.com/taqialdean) · Copyright © Taqieddin. Inspired by the wire search in **Blender Geometry Nodes** and the reusable groups in **Polymita**.
 
-
-## License
-
-Copyright © Taqieddin. WireSensei is distributed under [GNU GPL version 3 only](LICENSE), with [attribution terms and additional permission to link with Rhino 9 and Grasshopper 1](NOTICE). These host applications and their libraries are supplied separately. WireSensei comes without warranty.
-
+Distributed under [GNU GPL v3 only](LICENSE) (GPL-3.0-only), without warranty. See [NOTICE](NOTICE) for section 7 attribution terms and additional permission to link with Grasshopper 1 on Rhino 8 or 9. Rhino, Grasshopper and their host libraries are supplied separately.
