@@ -13,13 +13,14 @@ class Tests
     static void Check(bool ok) { if (!ok) throw new Exception("Test failed " + (count+1)); count++; }
     static void CheckSuggestions(){
         // Build a synthetic catalog from all shipped IDs without loading any plugin.
-        string source=System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","SocketSuggestions.cs");
-        if(System.IO.File.Exists(source)){
+        string source=System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","GH1","SocketRules.cs");
+        if(!System.IO.File.Exists(source))throw new System.IO.FileNotFoundException("Missing GH1 rule fixture",source);
+        {
             var file=System.IO.File.ReadAllText(source);
             var ids=System.Text.RegularExpressions.Regex.Matches(file,@"var (\w+)=new Guid\(""([\da-f-]+)""\)")
                 .Cast<System.Text.RegularExpressions.Match>().ToDictionary(m=>m.Groups[1].Value,
                 m=>new Entry{Id=new Guid(m.Groups[2].Value),Name=m.Groups[1].Value});
-            var all=new SocketSuggestions(ids.Values.ToList());
+            var all=new SocketSuggestions(ids.Values.ToList(),Gh1SocketRules.Register);
             var cases=System.Text.RegularExpressions.Regex.Matches(file,@"Add\((\w+),(\d+),""(-?)(\w+)"",([\w,]+)\);");
             Check(cases.Count>=142);
             foreach(System.Text.RegularExpressions.Match m in cases){
@@ -38,7 +39,7 @@ class Tests
         var closest=E("1e6b0dbb-29a6-4ede-938f-d1280d9e46fd","BB Closest Point CurveOnSurface");
         var duplicate=new Entry{Id=Guid.NewGuid(),Name="PolyLine",Nick="PL"};
         var list=new List<Entry>{duplicate,divide,amplitude,shatter,construct,closest,poly};
-        var rules=new ResultCache(list).Fork().Suggestions;
+        var rules=new ResultCache(list,Gh1SocketRules.Register).Fork().Suggestions;
         Entry[] Get(Entry e,int i,string alias,bool reverse=false)=>rules.Get(e.Id,i,Context.ByAlias(alias),reverse);
         var points=Get(divide,0,"pt");
         Check(points.Single()==poly);
@@ -55,8 +56,8 @@ class Tests
         Check(order.Take(2).SequenceEqual(new[]{poly,duplicate}));
         Check(order.Count==list.Count && order.Distinct().Count()==list.Count);
         Check(SocketSuggestions.Ordered(list,null).SequenceEqual(list));
-        Check(new SocketSuggestions(new List<Entry>{divide,duplicate}).Get(divide.Id,0,Context.ByAlias("pt"),false)==null);
-        var baseline=new ResultCache(list);
+        Check(new SocketSuggestions(new List<Entry>{divide,duplicate},Gh1SocketRules.Register).Get(divide.Id,0,Context.ByAlias("pt"),false)==null);
+        var baseline=new ResultCache(list,Gh1SocketRules.Register);
         var pt=Context.ByAlias("pt");
         var trained=new RankingJob{Previous=baseline,Learned=new List<LearnedTip>{
             new LearnedTip{Owner=divide.Id,Port=0,Target=duplicate.Id,Files=3},
@@ -65,17 +66,20 @@ class Tests
             new LearnedTip{Owner=duplicate.Id,Port=1,Target=construct.Id,Files=4,Reverse=true}
         }};
         trained.Run();
-        Check(trained.Result.Tips(divide.Id,0,pt,false).SequenceEqual(new[]{poly,duplicate}));
+        Check(trained.Result.Tips(divide.Id,0,pt,false).SequenceEqual(new[]{duplicate,poly}));
         Check(trained.Result.Tips(duplicate.Id,1,pt,true).Single()==construct);
         Check(trained.Result.Tips(duplicate.Id,1,pt,false)==null);
         Check(trained.Result.Tips(divide.Id,0,Context.ByAlias("vc"),false)==null);
         Check(trained.Result.Explain("Divide",divide.Id,0,pt,false).Contains("3 votes"));
+        // Inspector headings use a real middle dot and no broken encoding.
+        var explainText=trained.Result.Explain("Divide",divide.Id,0,pt,false);
+        Check(explainText.Contains("\u00b7") && !explainText.Any(c=>c>=0x0400 && c<=0x04FF));
         trained.Learned[0].Files=20;
         trained.Run();
         Check(trained.Result.Tips(divide.Id,0,pt,false).First()==duplicate);
         trained.Learned[1].Files=150;
         trained.Run();
-        Check(trained.Result.Tips(divide.Id,0,pt,false).SequenceEqual(new[]{closest,poly,duplicate}));
+        Check(trained.Result.Tips(divide.Id,0,pt,false).SequenceEqual(new[]{closest,duplicate,poly}));
         Check(trained.Result.Tips(divide.Id,0,pt,false,false).Single()==poly);
         Check(trained.Result.Tips(duplicate.Id,1,pt,true,false)==null);
         Check(!trained.Result.Explain("Divide",divide.Id,0,pt,false,false).Contains("votes"));
@@ -83,6 +87,40 @@ class Tests
         var cleared=new RankingJob{Previous=trained.Result,Learned=new List<LearnedTip>()};
         cleared.Run();
         Check(cleared.Result.Tips(divide.Id,0,pt,false).Single()==poly);
+    }
+    // Empty-query ranking: learned socket history first, then type-family
+    // matching, then built-in host components, then unmatched third-party
+    // components in trimmed-name order. Leading spaces must never promote
+    // plugin rows and favorites are not part of this ordering.
+    static void CheckSuggestionRanking(){
+        var cull=new Entry{Id=Guid.NewGuid(),Name="Cull Pattern",Category="Sets",Section="List",BuiltIn=true};
+        var addition=new Entry{Id=Guid.NewGuid(),Name="Addition",Category="Maths",Section="Operators",BuiltIn=true};
+        var divideCurve=new Entry{Id=Guid.NewGuid(),Name="Divide Curve",Category="Curve",Section="Division",BuiltIn=true};
+        var evaluateSurface=new Entry{Id=Guid.NewGuid(),Name="Evaluate Surface",Category="Surface",Section="Analysis",BuiltIn=true};
+        var pluginList=new Entry{Id=Guid.NewGuid(),Name="List Magic",Category="ThirdParty",Section="List",BuiltIn=false};
+        var pluginSurface=new Entry{Id=Guid.NewGuid(),Name="Surface Tool",Category="ThirdParty",Section="Surface",BuiltIn=false};
+        var pluginLead=new Entry{Id=Guid.NewGuid(),Name="  Zeta View (Karamba3D)",Category="Karamba3D",BuiltIn=false};
+        var pluginAlpha=new Entry{Id=Guid.NewGuid(),Name="Alpha Tool (Karamba3D)",Category="Karamba3D",BuiltIn=false};
+        var catalog=new List<Entry>{pluginLead,addition,pluginAlpha,divideCurve,cull,evaluateSurface,pluginList,pluginSurface};
+        var cache=new ResultCache(catalog,null);
+        var da=cache.Get(Context.ByAlias("da"),false);
+        Check(da.Count==catalog.Count);
+        // Data context: list-type matches lead, then numbers, then built-ins,
+        // then unmatched plugins; planted leading spaces do not jump ahead.
+        Check(da.IndexOf(cull)<da.IndexOf(pluginList));
+        Check(da.IndexOf(addition)<da.IndexOf(pluginLead));
+        Check(da.IndexOf(pluginAlpha)<da.IndexOf(pluginLead));
+        Check(da.IndexOf(divideCurve)<da.IndexOf(pluginLead));
+        var sf=cache.Get(Context.ByAlias("sf"),false);
+        Check(sf.IndexOf(evaluateSurface)<sf.IndexOf(pluginSurface));
+        Check(sf.IndexOf(pluginSurface)<sf.IndexOf(divideCurve));
+        Check(sf.IndexOf(divideCurve)<sf.IndexOf(pluginLead));
+        // Learned targets for this owner/socket outrank curated presets and
+        // type/built-in ordering, including a third-party target.
+        cache.ApplyLearning(new List<LearnedTip>{new LearnedTip{Owner=divideCurve.Id,Port=0,Target=pluginLead.Id,Files=2,Reverse=false}});
+        var tips=cache.Tips(divideCurve.Id,0,Context.ByAlias("cr"),false);
+        Check(tips.Length==1 && tips[0]==pluginLead);
+        Check(cache.Explain("Divide Curve",divideCurve.Id,0,Context.ByAlias("cr"),false).Contains("learned"));
     }
     static void CheckHistory(){
         var path=System.IO.Path.Combine(System.IO.Path.GetTempPath(),Guid.NewGuid()+".wslearn");
@@ -156,6 +194,12 @@ class Tests
         Check(!QuickCreate.Parse("//2147483648").CanSupplyNumber(true));
         foreach(var q in new[]{"//","//hello","//99 mm","//1\n2","//NaN","99"})
             Check(!QuickCreate.Parse(q).CanSupplyNumber(false));
+        // Three-field slider ranges are min..current..max and must ascend;
+        // leading/trailing decimal zeros are not the cause of rejection.
+        Check(QuickCreate.Parse("0.00..50..200.00")!=null);
+        Check(QuickCreate.Parse("0.00..5..20")!=null);
+        Check(QuickCreate.Parse("0.00..50..20.00")==null); // current 50 > max 20
+        Check(QuickCreate.Parse("0.0..555..20")==null);    // current 555 > max 20
         Check(QuickCreate.Parse("\"@gr").Code=="@gr");
         var mesh=new Entry{Id=Guid.NewGuid(),Name="Mesh | Plane",Nick="MeshPlane"};
         var diff=new Entry{Id=Guid.NewGuid(),Name="Solid Difference",Nick="SDiff"};
@@ -166,10 +210,43 @@ class Tests
         foreach(var q in new[]{"boolean","boolean diff","sDiff","solid diff","sd"})
             Check(Search.Find(rows,q).First()==diff);
         Check(Search.Merge(new List<Entry>{other,mesh},new[]{mesh,diff,mesh}).SequenceEqual(new[]{mesh,diff,other}));
+        // Content-aware typed search: whole name words, significant-word
+        // acronyms and description words are general rules (no fixture names in
+        // product code). Whole words and acronyms outrank substring noise.
+        var worldZ=new Entry{Name="World Z",Nick="",Category="Vector",Info="Create a vector in the world Z direction."};
+        var zipf=new Entry{Name="Zipf Distribution",Nick="",Category="Maths",Info="Generate a discrete Zipf distribution."};
+        var beta=new Entry{Name="Beta(z,w)",Nick="",Category="Maths",Info="Compute the real component of a beta function."};
+        var splitZ=new Entry{Name="Split Box Z",Nick="",Category="Surface",Info="Split a box into smaller boxes along the z-direction."};
+        // GH1's legacy name "Circle CNR" is carried as a verified GH2 alias
+        // (NativeRules: cnr -> Circle From Normal); acronym "dbd" matches the
+        // general significant-initials rule (Divide By Distance).
+        var normalCircle=new Entry{Name="Circle From Normal",Nick="cnr",Terms=new[]{"cnr"},Category="Curve",Info="Create a circle out of a centre point, a normal direction and a radius."};
+        var radiusCircle=new Entry{Name="Circle Radius",Nick="",Category="Curve",Info="Create a circle out of a plane and a radius."};
+        var byDistance=new Entry{Name="Divide By Distance",Nick="",Category="Curve",Info="Place points on a curve at equal distances."};
+        var byCount=new Entry{Name="Divide By Count",Nick="",Category="Curve",Info="Place a number of equally spaced points on a curve."};
+        var content=new[]{zipf,beta,splitZ,worldZ,radiusCircle,normalCircle,byDistance,byCount};
+        Check(Search.Find(content,"z").First()==worldZ);
+        Check(Search.Find(content,"cnr").First()==normalCircle);
+        Check(Search.Find(content,"dbd").First()==byDistance);
+        Check(Search.Find(content,"dbc").First()==byCount);
+        Check(Search.Find(content,"world z").First()==worldZ);
+        Check(Search.Find(content,"equally spaced points").First()==byCount);
+        // Native host hits enrich the shared results without reordering local
+        // matches or duplicating entries already returned.
+        var mergedNative=Search.AppendNative(new List<Entry>{normalCircle},new[]{radiusCircle,normalCircle,zipf});
+        Check(mergedNative.SequenceEqual(new[]{normalCircle,radiusCircle,zipf}));
         var prefs=new Preferences();
         int calls=0;
         var numbered=new[]{new Entry{Name="Row 42"},new Entry{Name="Row 142"}};
         Check(Search.Find(numbered,"Row 42").Single()==numbered[0]);
+        // Numeric tokens need a real word boundary in the multi-word fallback.
+        Check(!Search.Find(numbered,"4 Row").Any());
+        // Whole-token parsing keeps @gr/@fv separate from aliases like @group1.
+        Check(QueryGrammar.FirstToken("@group1 x")=="@group1");
+        Check(!QueryGrammar.IsToken("@group1","@gr") && QueryGrammar.IsToken("@gr\tloo","@gr"));
+        Check(QueryGrammar.AfterToken("@gr  loo")=="loo");
+        // Domain squared type name is restored (no broken encoding fallback).
+        Check(Context.For("domain\u00b2").Alias=="dm" && Context.For("domain2").Alias=="dm");
         var swatch=new Entry{Name="Colour Swatch",Nick="Swatch",Category="Params"};
         var auto=new Entry{Name="AutoSwatch",Nick="Swatch",Category="MetaHopper"};
         Check(Search.StrongMatches(new List<Entry>{auto,swatch},"swatch").First()==swatch);
@@ -216,6 +293,7 @@ class Tests
             Console.WriteLine("Test process CPU affinity: "+process.ProcessorAffinity);
         }
         CheckSuggestions();
+        CheckSuggestionRanking();
         CheckCompatibility();
         CheckHistory();
         var items = new[] {
@@ -291,7 +369,7 @@ class Tests
         saved.ToggleFavorite(textEntry);
         Check(!saved.IsFavorite(textEntry.Id));
         var first=new Entry{Name="Construct Point",Id=Guid.NewGuid(),Nick="Pt"};
-        var starters=new ResultCache(entries.Concat(new[]{first}).ToList());
+        var starters=new ResultCache(entries.Concat(new[]{first}).ToList(),Gh1SocketRules.Register);
         Check(starters.Start.First()==first && starters.Fork().Start==starters.Start);
         var file=System.IO.Path.Combine(System.IO.Path.GetTempPath(),Guid.NewGuid()+".xml");
         try {
@@ -337,19 +415,20 @@ class Tests
             Check(System.IO.File.ReadAllText(file+".damaged")=="<incomplete");
         } finally {System.IO.File.Delete(file);System.IO.File.Delete(file+".bak");System.IO.File.Delete(file+".damaged");}
         var sample=entries.Select(e=>new Entry{Id=e.Id,Name=e.Name,Nick=e.Nick}).ToList();
-        var cache=new ResultCache(sample);
+        var cache=new ResultCache(sample,Gh1SocketRules.Register);
         Check(cache.Count==26);
         var tx=Context.For("String");
         var me=Context.For("Mesh");
         var textOrder=cache.Get(tx,false);
         Check(textOrder.First().Name=="Text Split");
         Check(cache.Get(me,false).First().Name=="Deconstruct Mesh");
-        Check(cache.Get(tx,true).First()!=textOrder.First());
+        var reverseTxSample=sample.Concat(new[]{new Entry{Id=Guid.NewGuid(),Name="Panel",Category="Params",Section="Input",BuiltIn=true}}).ToList();
+        Check(new ResultCache(reverseTxSample,Gh1SocketRules.Register).Get(tx,true).First().Name=="Panel");
         var big=Enumerable.Range(0,20000).Select(i=>new Entry{Id=Guid.NewGuid(),Name="Tool "+i,Nick="T"}).ToList();
         var names=Context.Build(sample).Keys.SelectMany(k=>k.StartsWith("-")?Context.ByAlias(k.Substring(1)).Previous:Context.ByAlias(k).Next).Distinct().ToList();
         for(int i=0;i<names.Count;i++)big[i].Name=names[i];
         var timer=System.Diagnostics.Stopwatch.StartNew();
-        var startup=new ResultCache(big);
+        var startup=new ResultCache(big,Gh1SocketRules.Register);
         Console.WriteLine("20k entries, 26 base lists built in {0:F2} ms",timer.Elapsed.TotalMilliseconds);
         var contexts=aliases.Select(Context.ByAlias).ToArray();
         timer.Restart();
@@ -363,7 +442,7 @@ class Tests
             if(ranked.Count!=big.Count) throw new Exception("Missing results");
         }
         Console.WriteLine("20k entries, ranking only: {0:F2} ms per pass",timer.Elapsed.TotalMilliseconds/50);
-        var job=new RankingJob{Catalog=big.ToList()};
+        var job=new RankingJob{RegisterRules=Gh1SocketRules.Register,Catalog=big.ToList()};
         timer.Restart();
         RankingWorker.Submit(job.Run);
         int polls=0;

@@ -13,6 +13,6 @@ if not exist "%CSC%" (
  echo Set CSC to the path of Visual Studio's Roslyn csc.exe.
  exit /b 1
 )
-"%CSC%" /nologo /target:exe /out:bin\Smoke.exe /r:"%GH%\Grasshopper.dll" /r:System.Windows.Forms.dll /r:System.Drawing.dll Search.cs SocketSuggestions.cs Preferences.cs Palette.cs tests\PaletteSmoke.cs || exit /b 1
+"%CSC%" /nologo /target:exe /out:bin\Smoke.exe /r:"%GH%\Grasshopper.dll" /r:System.Windows.Forms.dll /r:System.Drawing.dll Core\*.cs GH1\Preferences.cs GH1\PopupTheme.cs GH1\Palette.cs tests\PaletteSmoke.cs || exit /b 1
 bin\Smoke.exe
 

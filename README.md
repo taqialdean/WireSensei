@@ -4,9 +4,15 @@
 
 WireSensei suggests components before you type. Drag from an output to find what can use it, or drag backwards from an input to find what can supply it. Choose a result and WireSensei places it on the canvas and tries to connect the matching socket.
 
-**Public beta 0.2.2** · Grasshopper 1 · Rhino 8 and 9 · Windows
+**0.2.3.1 development revision** · Grasshopper 1 · Rhino 8 and 9 on Windows
 
-[Download the Windows plugin](https://github.com/taqialdean/WireSensei/releases/download/v0.2.2/WireSensei-0.2.2-Grasshopper-Windows.zip) · [Release notes](https://github.com/taqialdean/WireSensei/releases/tag/v0.2.2) · [Report an issue](https://github.com/taqialdean/WireSensei/issues)
+[GH2 preview 0.2.5 and installation](GH2-PREVIEW.md) · [Shared architecture](ARCHITECTURE.md). The following feature guide describes GH1.
+
+## Popup motion and typing
+
+Open **WireSensei → Popup motion**. System uses a 60 ms fade when Windows allows client-area animations. Choose Instant, Subtle (60 ms) or Soft (90 ms) to override it. The field stays in place. Start typing right away to finish the transition. A key sent to the active canvas during focus recovery can reach the open search box.
+
+Built against Rhino 8.0 references. Live Rhino 8 testing is pending. This development snapshot includes source and license files.
 
 ## What's new in 0.2.2
 
@@ -28,13 +34,13 @@ WireSensei considers the data type, component, exact socket and wire direction. 
 
 ## Install
 
-1. Download and extract **WireSensei-0.2.2-Grasshopper-Windows.zip**. Use one installation method to avoid duplicate copies.
+1. Build from source or use the earlier 0.2.3 test ZIP. Use a disposable definition. Back up your current plugin outside all Grasshopper load folders before replacing it. If Package Manager already supplies WireSensei, use a separate test profile or remove the package before a manual installation. Use one installation method to avoid duplicate copies.
 2. In Grasshopper, open **File → Special Folders → Components Folder**.
 3. Leave the folder open, save your work and close Rhino.
 4. Copy `WireSensei.gha` into that folder, replacing any previous copy.
-5. Restart Rhino and open Grasshopper. Check **WireSensei → About WireSensei** for **0.2.2**.
+5. Restart Rhino and open Grasshopper. Check **WireSensei → About WireSensei** for **0.2.3.1** in this development build or **0.2.3** in the earlier test ZIP.
 
-The same plugin file works in Rhino 8 and 9 on Windows. To uninstall, close Rhino and remove `WireSensei.gha`. Your preferences, groups and learning history stay on your computer.
+This is a GH1 build. For rollback, close Rhino and restore the previous plugin using its original installation method. To uninstall, close Rhino and remove `WireSensei.gha`. Your preferences, groups and learning history stay on your computer.
 
 ## Quick controls
 
@@ -79,7 +85,7 @@ If a wire fails to connect, check **WireSensei → Last popup timing**. When [re
 
 ## Build from source
 
-Extract the [0.2.2 source package](https://github.com/taqialdean/WireSensei/releases/download/v0.2.2/WireSensei-0.2.2-Source.zip), also included in the Windows ZIP. It contains the plugin source, build scripts, tests and bundled group presets.
+Keep the Core, GH1, GH2 and tests folders next to the build scripts. It contains the plugin source, build scripts, tests and bundled group presets.
 
 Install Visual Studio 2022 with C# desktop tools, .NET Framework 4.8 targeting files and Rhino 8 with Grasshopper. Run `build.cmd` to run the automated checks and compile `bin\WireSensei.gha`. Set `RHINO8` and `CSC` if your installation paths differ.
 

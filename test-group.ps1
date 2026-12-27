@@ -3,7 +3,7 @@ $rhino=if($env:RHINO8){$env:RHINO8}elseif(Test-Path 'G:\Program Files\Rhino 8'){
 $compiler=if($env:CSC){$env:CSC}else{"${env:ProgramFiles(x86)}\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe"}
 $gh="$rhino\Plug-ins\Grasshopper"
 if(!(Test-Path bin)){New-Item -ItemType Directory bin | Out-Null}
-& $compiler /nologo /target:library /out:bin\GroupSmoke.dll "/r:$gh\Grasshopper.dll" "/r:$gh\GH_IO.dll" "/r:$rhino\System\RhinoCommon.dll" /r:System.Windows.Forms.dll /r:System.Drawing.dll Search.cs SocketSuggestions.cs Preferences.cs GroupTemplate.cs tests\GroupSmoke.cs
+& $compiler /nologo /target:library /out:bin\GroupSmoke.dll "/r:$gh\Grasshopper.dll" "/r:$gh\GH_IO.dll" "/r:$rhino\System\RhinoCommon.dll" /r:System.Windows.Forms.dll /r:System.Drawing.dll @(Get-ChildItem "$PSScriptRoot\Core\*.cs" | ForEach-Object { $_.FullName }) GH1\Preferences.cs GH1\GroupTemplate.cs tests\GroupSmoke.cs
 if($LASTEXITCODE -ne 0){throw "Compilation failed"}
 [void][Reflection.Assembly]::LoadFrom("$gh\GH_IO.dll")
 [void][Reflection.Assembly]::LoadFrom("$rhino\System\RhinoCommon.dll")

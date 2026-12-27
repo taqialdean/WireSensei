@@ -167,6 +167,7 @@ public static class LiveWS {
     log("trial "+i+" "+handler.ToString("F1")+" "+elapsed.ToString("F1")+" "+timing.GetValue(null));
     if(!box.Focused)throw new Exception("Lost focus "+i+" canvas="+canvas.Focused+" editor="+canvas.FindForm().ContainsFocus);
     if(i==0){
+     log("System motion duration "+Get(pop,"fadeDuration"));
      box.Text="//99";
      Wait(()=>Get(listener,"cache")!=null && pop.Controls.OfType<ListBox>().Single().Items.Count==1);
      if(box.Text!="//99" || !box.Focused)throw new Exception("Lost startup query");
@@ -191,6 +192,44 @@ public static class LiveWS {
    if(((Control)Get(listener,"popup")).Visible || !sink.Sources.Contains(c.Params.Output[0]))
     throw new Exception("Normal wire interrupted");
    log("Normal wire retained without popup");
+   var motion=Get(pref,"PopupMotionMs");
+   try{
+    foreach(int ms in new[]{60,90,0}){
+     Set(pref,"PopupMotionMs",ms);
+     canvas.Focus();
+     var end=new Point(canvas.Width-110,110);
+     mouse(0x201,1,src);mouse(0x200,1,end);mouse(0x202,0,end);
+     var palette=(Control)Get(listener,"popup");
+     Wait(()=>palette.Visible);
+     var field=palette.Controls.OfType<TextBox>().Single();
+     var rect=palette.Bounds;
+     var fade=(Timer)Get(palette,"fade");
+     var sample=Stopwatch.StartNew();
+     var alphas=new System.Collections.Generic.List<byte>();
+     do{
+      if(!field.Focused || palette.Bounds!=rect)throw new Exception("Popup moved or lost focus");
+      if(GetLayeredWindowAttributes(palette.Handle,out var col,out var opacity,out var attrs)){
+       if(alphas.Count==0 || alphas.Last()!=opacity)alphas.Add(opacity);
+      }
+      if(!fade.Enabled)break;
+      Application.DoEvents();System.Threading.Thread.Sleep(2);
+     }while(sample.ElapsedMilliseconds<600);
+     log("Motion "+ms+" ms, sampled "+sample.ElapsedMilliseconds+" ms, opacity "+string.Join(",",alphas));
+     if(fade.Enabled || (ms>0 && (alphas.Count<2 || alphas.Last()!=255 || !alphas.SequenceEqual(alphas.OrderBy(x=>x)))))throw new Exception("Motion failed");
+     Call(palette,"Dismiss");
+     canvas.Focus();
+     mouse(0x201,1,src);mouse(0x200,1,end);mouse(0x202,0,end);
+     Wait(()=>palette.Visible);
+     canvas.Focus();
+     var key=Message.Create(canvas.Handle,0x100,(IntPtr)Keys.C,(IntPtr)1);
+     if(!((IMessageFilter)palette).PreFilterMessage(ref key))throw new Exception("Canvas recovery");
+     Wait(()=>field.Text.Equals("c",StringComparison.OrdinalIgnoreCase));
+     if(!field.Focused || fade.Enabled)throw new Exception("First key or animation cancellation");
+     PostMessage(field.Handle,0x100,(IntPtr)Keys.Escape,(IntPtr)1);
+     Wait(()=>!palette.Visible);
+     log("First key retained, Escape dismissed "+ms);
+    }
+   }finally{Set(pref,"PopupMotionMs",motion);}
    log("PASS");
   }catch(Exception ex){log(ex.ToString());throw;}
   finally{canvas.Document=null;doc.Dispose();Set(pref,"ContinuousLearning",learning);}
@@ -235,7 +274,9 @@ public static class LiveWS {
   canvas.Focus();DoubleTab();
   Wait(()=>startPopup.Visible);
   log("PASS queued double Tab after placement");
-  if(!GetLayeredWindowAttributes(startPopup.Handle,out var rgb,out var alpha,out var mask) || alpha!=112)
+  byte alpha=0;
+  Wait(()=>GetLayeredWindowAttributes(startPopup.Handle,out var rgb,out alpha,out var mask) && alpha==112);
+  if(alpha!=112)
     throw new Exception("Popup opacity "+alpha);
   log("PASS popup alpha "+alpha);
   Call(startPopup,"Dismiss");

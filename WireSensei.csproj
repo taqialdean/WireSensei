@@ -11,13 +11,13 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Presets.xml"><LogicalName>WireSensei.Presets</LogicalName></EmbeddedResource>
-    <Compile Include="Plugin.cs"/><Compile Include="GroupTemplate.cs"/>
-    <Compile Include="Palette.cs"/><Compile Include="Preferences.cs"/><Compile Include="Options.cs"/><Reference Include="System.Xml"/>
-    <Compile Include="Search.cs"/>
-    <Compile Include="SocketSuggestions.cs"/>
-    <Compile Include="Training.cs"/>
-    <Compile Include="LearningProfile.cs"/>
-    <Compile Include="LearningMenu.cs"/>
+    <EmbeddedResource Include="branding\App.ico"><LogicalName>WireSensei.Branding.App.ico</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="branding\Symbol-96.png"><LogicalName>WireSensei.Branding.Symbol.png</LogicalName></EmbeddedResource>
+    <Compile Include="Core\*.cs"/>
+    <Compile Include="GH1\*.cs"/>
+    <Reference Include="System.Xml"/>
+    <None Include="GH2\*.cs"/>
+    <None Include="tests\*.cs"/>
     <None Include="Tests.cs"/>
     <None Include="build.cmd"/>
     <None Include="README.md"/>

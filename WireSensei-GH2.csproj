@@ -1,0 +1,32 @@
+<Project ToolsVersion="Current" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <ProjectGuid>{7CF614EB-1C16-45D5-BC78-3EA2F869CACB}</ProjectGuid>
+    <AssemblyName>WireSensei-GH2</AssemblyName>
+    <OutputType>Library</OutputType>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <OutputPath>bin\</OutputPath>
+    <TargetExt>.rhp</TargetExt>
+    <Rhino9 Condition="'$(Rhino9)'==''">$(ProgramFiles)\Rhino 9</Rhino9>
+    <Rhino9 Condition="'$(Rhino9)'=='$(ProgramFiles)\Rhino 9' and !Exists('$(Rhino9)\Plug-ins\Grasshopper2\net48\Grasshopper2.dll') and Exists('G:\Program Files\Rhino 9\Plug-ins\Grasshopper2\net48\Grasshopper2.dll')">G:\Program Files\Rhino 9</Rhino9>
+    <GH>$(Rhino9)\Plug-ins\Grasshopper2\net48</GH>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Core\*.cs"/>
+    <Compile Include="GH2\*.cs"/>
+    <EmbeddedResource Include="branding\App.ico"><LogicalName>WireSensei.Branding.App.ico</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="branding\Symbol-96.png"><LogicalName>WireSensei.Branding.Symbol.png</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="branding\Full-720.png"><LogicalName>WireSensei.Branding.Full.png</LogicalName></EmbeddedResource>
+    <Reference Include="System"/>
+    <Reference Include="System.Core"/>
+    <Reference Include="System.Xml"/>
+    <Reference Include="netstandard"/>
+    <Reference Include="Grasshopper2"><HintPath>$(GH)\Grasshopper2.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="GrasshopperIO"><HintPath>$(GH)\GrasshopperIO.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="RhinoCommon"><HintPath>$(Rhino9)\System\RhinoCommon.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="Eto"><HintPath>$(Rhino9)\System\Eto.dll</HintPath><Private>False</Private></Reference>
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets"/>
+  <Target Name="Build">
+    <Exec Command="check-gh2.cmd" WorkingDirectory="$(MSBuildProjectDirectory)" EnvironmentVariables="CSC=$(MSBuildToolsPath)\Roslyn\csc.exe;RHINO9=$(Rhino9)"/>
+  </Target>
+</Project>

@@ -1,9 +1,10 @@
-// WireSensei by Taqieddin · https://github.com/taqialdean/WireSensei
+﻿// WireSensei by Taqieddin · https://github.com/taqialdean/WireSensei
 // Copyright © Taqieddin. GNU GPL v3 only. See LICENSE and NOTICE for
 // section 7 attribution terms and linking permission for Grasshopper 1 with Rhino 8 or 9.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 using Grasshopper;
@@ -12,8 +13,8 @@ using Grasshopper.GUI.Canvas.Interaction;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Types;
 
-[assembly: System.Reflection.AssemblyVersion("0.2.2.0")]
-[assembly: System.Reflection.AssemblyCopyright("Copyright © Taqieddin")]
+[assembly: System.Reflection.AssemblyVersion("0.3.0.0")]
+[assembly: System.Reflection.AssemblyCopyright("Copyright \u00a9 Taqieddin")]
 namespace WireSensei
 {
     public sealed class Info : GH_AssemblyInfo
@@ -323,7 +324,7 @@ namespace WireSensei
                         }
                         Place(doc,null,false,e,pt);
                     };
-                    if(popup==null || popup.IsDisposed)popup=new Palette(cache.Start,null,false,pick){GetIcon=IconFor,NativeSearch=HostSearch};
+                    if(popup==null || popup.IsDisposed)popup=Hook(new Palette(cache.Start,null,false,pick){GetIcon=IconFor,NativeSearch=HostSearch});
                     else {popup.Dismiss();popup.Prepare(cache.Start,null,false,pick);}
                     popup.Open(canvas,drop);
                 }catch(Exception ex){Report(ex);}
@@ -339,6 +340,17 @@ namespace WireSensei
             }
             rebuildCatalog=true;
             Schedule();
+        }
+        /// <summary>Attaches the popup's hide callback so deferred catalog work resumes after dismissal.</summary>
+        Palette Hook(Palette p){ if(p!=null)p.OnHidden=ResumePopup; return p; }
+        /// <summary>Restarts the refresh timer when catalog work was deferred while the popup was visible.</summary>
+        void ResumePopup(){
+            try{
+                if(canvas==null || canvas.IsDisposed || !Preferences.Current.Enabled || refresh.Enabled)return;
+                if(!(cache==null || rebuildCatalog || dirty || whenReady!=null))return;
+                refresh.Interval=cache==null?15:180;
+                refresh.Start();
+            }catch(ObjectDisposedException){}
         }
         internal void Schedule()
         {
@@ -383,12 +395,19 @@ namespace WireSensei
                     return;
                 }
                 if(canvas.ActiveInteraction?.IsActive==true || (whenReady==null && (canvas.Document?.SolutionDepth??0)>0) ||
-                    (popup!=null && popup.Visible && !popup.Loading)){refresh.Interval=cache==null?16:80;return;}
+                    (whenReady==null && popup!=null && popup.Visible && !popup.Loading)){
+                    // While the popup owns input and no catalog callback is
+                    // waiting, stop polling instead of spinning at 16/80 ms;
+                    // Palette.OnHidden resumes pending work when it closes.
+                    if(whenReady==null && popup!=null && popup.Visible && !popup.Loading &&
+                        canvas.ActiveInteraction?.IsActive!=true){refresh.Stop();return;}
+                    refresh.Interval=cache==null?16:80;return;
+                }
                 refresh.Interval=16;
                 if(!menuInstalled)menuInstalled=Options.Install();
                 if(!Preferences.Current.Enabled){refresh.Stop();return;}
                 if(popup==null){
-                    popup=new Palette(new List<Entry>(),"",false,null){GetIcon=IconFor,NativeSearch=HostSearch};
+                    popup=Hook(new Palette(new List<Entry>(),"",false,null){GetIcon=IconFor,NativeSearch=HostSearch});
                     canvas.Controls.Add(popup);
                     var handle=popup.Handle;
                     foreach(Control control in popup.Controls)handle=control.Handle;
@@ -396,7 +415,7 @@ namespace WireSensei
                 }
                 var clock=System.Diagnostics.Stopwatch.StartNew();
                 if(collecting==null){
-                    collecting=new RankingJob{Learned=LearningMenu.Scores};
+                    collecting=new RankingJob{RegisterRules=Gh1SocketRules.Register,Learned=LearningMenu.Scores};
                     dirty=false;
                     if(rebuildCatalog || cache==null){
                         proxies=Instances.ComponentServer.ObjectProxies;
@@ -413,9 +432,18 @@ namespace WireSensei
                             var proxy=proxies[i];
                             if(!proxy.Obsolete && proxy.Exposure!=GH_Exposure.hidden){
                                 var desc=proxy.Desc;
-                                if(desc!=null)iconSources[proxy.Guid]=proxy;
-                                if(desc!=null)collecting.Catalog.Add(new Entry{Id=proxy.Guid,
-                                    Name=desc.Name??"", Nick=desc.NickName??"",Category=desc.Category??""});
+                                if(desc==null)continue;
+                                iconSources[proxy.Guid]=proxy;
+                                // Trim host names so plugin display prefixes with
+                                // leading spaces cannot jump ahead of built-ins in
+                                // alphabetical sorting or indent popup rows.
+                                string name=(desc.Name??"").Trim();
+                                if(name.Length==0)continue;
+                                collecting.Catalog.Add(new Entry{Id=proxy.Guid,
+                                    Name=name, Nick=(desc.NickName??"").Trim(),
+                                    Category=(desc.Category??"").Trim(),
+                                    Section=(desc.SubCategory??"").Trim(),
+                                    BuiltIn=BuiltInProxy(proxy)});
                             }
                         }
                     }catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex.Message);}
@@ -442,6 +470,20 @@ namespace WireSensei
             }
         }
         PointF World(Point p) => canvas.Viewport.UnprojectPoint(p);
+        // Built-in GH1 component assemblies live under the same install folder
+        // as Grasshopper.dll (including its Components subfolder). Everything
+        // loaded from user Libraries or Rhino packages is third-party.
+        static bool BuiltInProxy(IGH_ObjectProxy proxy){
+            try{
+                var type=proxy?.Type;
+                string location=type?.Assembly?.Location;
+                if(string.IsNullOrEmpty(location))return false;
+                string root=Path.GetDirectoryName(typeof(GH_Component).Assembly.Location);
+                if(string.IsNullOrEmpty(root))return false;
+                string folder=Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar;
+                return Path.GetFullPath(location).StartsWith(folder,StringComparison.OrdinalIgnoreCase);
+            }catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex.Message);return false;}
+        }
         int Radius => Math.Max(3,(int)Math.Ceiling(9/canvas.Viewport.Zoom));
         static double Distance(PointF a,PointF b) => Math.Pow(a.X-b.X,2)+Math.Pow(a.Y-b.Y,2);
 
@@ -683,7 +725,7 @@ namespace WireSensei
                         // Give keystrokes a destination before the catalog is ready.
                         var empty=new List<Entry>();
                         if(popup==null || popup.IsDisposed)
-                            popup=new Palette(empty,p.TypeName,reverse,null){GetIcon=IconFor,NativeSearch=HostSearch};
+                            popup=Hook(new Palette(empty,p.TypeName,reverse,null){GetIcon=IconFor,NativeSearch=HostSearch});
                         else {popup.Dismiss();popup.Prepare(empty,p.TypeName,reverse,null);}
                         popup.BeginLoading();
                         loading=true;
@@ -700,10 +742,8 @@ namespace WireSensei
                     var entries=cache.Get(context,reverse);
                     var tips=SocketTips(p,context,reverse);
                     Action<Entry> pick=entry=>Place(doc,p,reverse,entry,pt);
-                    if(popup==null || popup.IsDisposed){
-                        popup=new Palette(entries,p.TypeName,reverse,pick,tips){GetIcon=IconFor,NativeSearch=HostSearch};
-                        popup.Shortcuts(context,extra==context?null:extra);
-                    }
+                    if(popup==null || popup.IsDisposed)
+                        popup=Hook(new Palette(entries,p.TypeName,reverse,pick,tips){GetIcon=IconFor,NativeSearch=HostSearch});
                     else {if(!loading)popup.Dismiss();popup.Prepare(entries,p.TypeName,reverse,pick,tips,context,extra);}
                     double ready=clock.Elapsed.TotalMilliseconds;
                     if(!loading)popup.Open(canvas,drop);
@@ -752,8 +792,8 @@ namespace WireSensei
             // These operators have descriptive nicknames (e.g. A/B), so a
             // bare symbol can lose to unrelated substring matches.
             switch(text){
-                case "*":case "×":Add(new Guid("ce46b74e-00c9-43c4-805a-193b69ea4a11"));break;
-                case "/":case "÷":Add(new Guid("9c85271f-89fa-4e9f-9f4a-d75802120ccc"));break;
+                case "*":case "\u00d7":Add(new Guid("ce46b74e-00c9-43c4-805a-193b69ea4a11"));break;
+                case "/":case "\u00f7":Add(new Guid("9c85271f-89fa-4e9f-9f4a-d75802120ccc"));break;
                 case ">":Add(new Guid("30d58600-1aab-42db-80a3-f1ea6c4269a0"));break;
                 case "<":Add(new Guid("ae840986-cade-4e5a-96b0-570f007d4fc0"));break;
                 case "+":Add(new Guid("a0d62394-a118-422d-abb3-6af115c75b25"));break;
@@ -779,12 +819,146 @@ namespace WireSensei
         static bool CurvePrimitive(Type type) => type==typeof(GH_Circle) || type==typeof(GH_Arc)
             || type==typeof(GH_Line) || type==typeof(GH_Rectangle);
 
+        // Host-accepted cast converters discovered from GH_Convert's public
+        // ToGH<Goo>(object, GH_Conversion, out GH_<Goo>) helpers, keyed by the
+        // target goo type a parameter declares (for example GH_Point).
+        static readonly Dictionary<Type,System.Reflection.MethodInfo> CastConverters=BuildCastConverters();
+        /// <summary>Sample goo instances per source type, used only to ask GH_Convert whether a cast exists.</summary>
+        static readonly Dictionary<Type,IGH_Goo> CastSamples=new Dictionary<Type,IGH_Goo>();
+        static Dictionary<Type,System.Reflection.MethodInfo> BuildCastConverters()
+        {
+            var map=new Dictionary<Type,System.Reflection.MethodInfo>();
+            foreach(var method in typeof(GH_Convert).GetMethods(System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.Static)){
+                if(!method.Name.StartsWith("ToGH",StringComparison.Ordinal))continue;
+                var args=method.GetParameters();
+                if(args.Length!=3 || args[0].ParameterType!=typeof(object) || args[1].ParameterType!=typeof(GH_Conversion) ||
+                   !args[2].ParameterType.IsByRef || method.ReturnType!=typeof(bool))continue;
+                var gooType=args[2].ParameterType.GetElementType();
+                if(gooType!=null && typeof(IGH_Goo).IsAssignableFrom(gooType) && !map.ContainsKey(gooType))map[gooType]=method;
+            }
+            return map;
+        }
+        static IGH_Goo CastSample(Type output)
+        {
+            IGH_Goo sample;
+            if(CastSamples.TryGetValue(output,out sample))return sample;
+            try{
+                // Parameterless GH goo instances (GH_Number, GH_Plane, …) carry no
+                // meaningful data; GH_Convert only inspects their type.
+                if(!output.IsAbstract && typeof(IGH_Goo).IsAssignableFrom(output))
+                    sample=(IGH_Goo)Activator.CreateInstance(output);
+            }catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex.Message);}
+            CastSamples[output]=sample;
+            return sample;
+        }
+        /// <summary>
+        /// True when Grasshopper's own conversion layer accepts the output goo as
+        /// the input goo through a Secondary cast (for example GH_Plane ->
+        /// GH_Point for Circle CNR's C input, or GH_Number -> GH_Interval for a
+        /// Domain input). This is the host's decision, not a hand-written list of
+        /// type pairs; callers treat it as the weakest positive fit.
+        /// </summary>
+        static bool HostCast(Type output,Type input)
+        {
+            if(output==null || input==null || !typeof(IGH_Goo).IsAssignableFrom(output) || !typeof(IGH_Goo).IsAssignableFrom(input))return false;
+            System.Reflection.MethodInfo converter;
+            if(!CastConverters.TryGetValue(input,out converter))return false;
+            var sample=CastSample(output);
+            if(sample==null)return false;
+            try{
+                var args=new object[]{sample,GH_Conversion.Secondary,null};
+                return (bool)converter.Invoke(null,args);
+            }catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex.Message);return false;}
+        }
+        /// <summary>
+        /// True when a host input type is a loosely typed variant expression
+        /// socket (GH1 Expression/Script variables expose GH_VariantType
+        /// instead of GH_Number, so quick numeric controls must treat it as a
+        /// numeric-compatible input rather than falling back to text/geometry).
+        /// </summary>
+        internal static bool IsVariantSocketType(Type type)
+            =>type!=null && (type.Name=="VariantType" || type.Name=="GH_VariantType" ||
+                type.Name=="ScriptVariantType" || type.Name=="GH_ScriptVariantType" ||
+                type.FullName=="Grasshopper.Kernel.Expressions.GH_VariantType" ||
+                type.FullName=="Grasshopper.Kernel.Expressions.GH_ScriptVariantType");
+        /// <summary>
+        /// True when a dragged input socket accepts a quick-created numeric
+        /// control (slider, numeric Panel or Expression): exact numeric types,
+        /// generic data sockets or host variant expression inputs.
+        /// </summary>
+        internal static bool AcceptsNumericQuick(IGH_Param input)
+        {
+            if(input==null)return false;
+            if(IsVariantSocketType(input.Type))return true;
+            var to=Role(input.Name,input.TypeName,input.Type);
+            return to==typeof(GH_Number) || to==typeof(GH_Integer) ||
+                to==typeof(IGH_Goo) || to==typeof(GH_ObjectWrapper);
+        }
+        /// <summary>
+        /// True when a GH1 Panel currently holds a single numeric value (for
+        /// example a quick //99 Panel). GH1 Panels always expose GH_String as
+        /// their declared type, so forward Expression wiring checks the text
+        /// through the shared QuickCreate numeric rule; text Panels stay
+        /// rejected.
+        /// </summary>
+        internal static bool PanelSuppliesNumber(Grasshopper.Kernel.Special.GH_Panel panel)
+        {
+            if(panel==null)return false;
+            string text=(panel.UserText??"").Trim();
+            if(text.Length==0)return false;
+            var recipe=QuickCreate.Parse("//"+text);
+            return recipe!=null && recipe.CanSupplyNumber(false);
+        }
+        /// <summary>
+        /// True when a source output type can feed a quick-created numeric
+        /// Expression in GH1. GH1's Expression input is a VariantType socket,
+        /// so the ordinary Fit table sees no match for concrete numbers; this
+        /// twin of GH2's ConnectionPolicy.CanFeedExpression accepts numeric /
+        /// toggle types and untyped generic outputs, and rejects concrete
+        /// geometry/text sources.
+        /// </summary>
+        internal static bool CanFeedExpression(Type output)
+        {
+            if(output==null)return false;
+            if(IsVariantSocketType(output))return true;
+            if(output==typeof(IGH_Goo) || output==typeof(GH_ObjectWrapper))return true;
+            return output==typeof(GH_Number) || output==typeof(GH_Integer) || output==typeof(GH_Boolean);
+        }
+        /// <summary>
+        /// True when a target input socket can receive a quick-created
+        /// Expression's numeric result. VariantType outputs need this explicit
+        /// twin rule instead of the ordinary Fit pair (text and geometry inputs
+        /// are rejected).
+        /// </summary>
+        internal static bool CanAcceptExpression(IGH_Param input)
+        {
+            if(input==null)return false;
+            if(IsVariantSocketType(input.Type))return true;
+            var to=Role(input.Name,input.TypeName,input.Type);
+            if(to==typeof(GH_String))return false;
+            if(DataContainer(to))return true;
+            if(to==typeof(GH_Number) || to==typeof(GH_Integer) || to==typeof(GH_Boolean))return true;
+            return Fit(typeof(GH_Number),to)>0;
+        }
+        /// <summary>
+        /// Data-flow type fit used by smart connections: exact match 3, known
+        /// strong families (numeric Integer/Number pairs, Boolean, curves,
+        /// surfaces) 2, generic or host-accepted weak casts 1, incompatible 0.
+        /// Numeric narrowing Number->Integer is in the strong numeric family so
+        /// a numeric output prefers an Integer socket over a Domain/Interval
+        /// cast that Grasshopper only accepts as a generic conversion.
+        /// </summary>
         // Always compare in data-flow order, even when dragging from an input.
         internal static int Fit(Type output,Type input)
         {
             if(output==null || input==null || output==typeof(IGH_Goo))return 0;
             if(output==input)return 3;
+            // Numeric family: Integer->Number widening and Number->Integer
+            // narrowing share the strong tier; GH_Convert accepts the
+            // narrowing cast, so preferring the numeric socket (for example
+            // Count over Domain on Divide Domain) is the host-safe general rule.
             if(output==typeof(GH_Integer) && input==typeof(GH_Number))return 2;
+            if(output==typeof(GH_Number) && input==typeof(GH_Integer))return 2;
             if(output==typeof(GH_Boolean) && input==typeof(GH_Integer))return 2;
             if(output==typeof(GH_Surface) && input==typeof(GH_Brep))return 2;
             // GH can cast a single-face Brep. A multi-face Brep may still need deconstruction.
@@ -793,6 +967,10 @@ namespace WireSensei
             if(input==typeof(IGH_Goo))return 1;
             if(input==typeof(GH_Curve) && CurvePrimitive(output))return 2;
             if(input==typeof(IGH_GeometricGoo) && typeof(IGH_GeometricGoo).IsAssignableFrom(output))return 1;
+            // Host-accepted casts score as the weakest positive fit so they are
+            // chosen only when unique or socket-name matched, and never beat
+            // exact, widening or family matches.
+            if(HostCast(output,input))return 1;
             return 0;
         }
         // For a loose port, use only a recognized type or full socket name.
@@ -865,6 +1043,11 @@ namespace WireSensei
             int choice=Search.Choose(source.Name,ports.Select(x=>x.Name).ToArray(),
                 !reverse && (source is Grasshopper.Kernel.Parameters.Param_Curve ||
                     from==typeof(GH_Curve) || CurvePrimitive(from)));
+            // A single best candidate at the weakest positive tier (host-accepted
+            // cast, for example Circle CNR C dragged to XY Plane, or the generic
+            // fallback) is the obvious choice. Ties at this tier still require a
+            // socket-name match so a guess is never wired silently.
+            if(choice<0 && !freeOnly && ports.Count==1 && best>=8)choice=0;
             // A typed tie on a new component (A/B, Start/End, etc.) is
             // resolved by port order. Never guess a saved group's boundary.
             if(choice<0 && !freeOnly && ports.Count>0 &&
@@ -976,12 +1159,34 @@ namespace WireSensei
                 var slider=obj as Grasshopper.Kernel.Special.GH_NumberSlider;
                 bool integerInput=reverse && source!=null && (source.Type==typeof(GH_Integer) ||
                     source is Grasshopper.Kernel.Parameters.Param_Integer);
-                bool numericInput=integerInput || (reverse && source!=null &&
-                    (source.Type==typeof(GH_Number) || source is Grasshopper.Kernel.Parameters.Param_Number));
+                bool numericInput=reverse && AcceptsNumericQuick(source);
+                bool textInput=reverse && source!=null && (source.Type==typeof(GH_String) ||
+                    source is Grasshopper.Kernel.Parameters.Param_String ||
+                    Role(source.Name,source.TypeName,source.Type)==typeof(GH_String));
+                bool genericInput=reverse && source!=null && (source.Type==typeof(IGH_Goo) ||
+                    source.Type==typeof(GH_ObjectWrapper));
+                bool textRecipe=entry.Recipe?.Kind=="Panel" && entry.Recipe.PanelStyle=="Text";
                 bool numericSlider=numericInput && slider!=null;
                 if(numericSlider){
-                    if(integerInput)
-                        slider.Slider.Type=Grasshopper.GUI.Base.GH_SliderAccuracy.Integer;
+                    if(integerInput){
+                        // An integer socket must get an integral slider even
+                        // when the typed recipe had decimal endpoints/precision.
+                        var control=slider.Slider;
+                        control.Type=Grasshopper.GUI.Base.GH_SliderAccuracy.Integer;
+                        control.DecimalPlaces=0;
+                        var nums=entry.Recipe?.Numbers;
+                        if(nums!=null && nums.Length>0){
+                            decimal lo,hi,cur;
+                            if(nums.Length==1){cur=Math.Round(nums[0]);lo=cur-10m;hi=cur+10m;}
+                            else{
+                                lo=Math.Round(nums[0]);hi=Math.Round(nums[nums.Length-1]);
+                                cur=nums.Length==3?Math.Round(nums[1]):lo;
+                                if(hi<=lo)hi=lo+1m;
+                                if(cur<lo)cur=lo;if(cur>hi)cur=hi;
+                            }
+                            control.Maximum=hi;control.Minimum=lo;slider.SetSliderValue(cur);
+                        }
+                    }
                     // Keep the output on the drop side so a short drag cannot hide the wire.
                     obj.Attributes.PerformLayout();
                     var grip=obj.Attributes.OutputGrip;
@@ -995,14 +1200,42 @@ namespace WireSensei
                 IGH_Param port=null;
                 bool fallback=false;
                 bool occupied=reverse && source!=null && source.SourceCount!=0;
+                // Smart connections off behaves like GH2: ordinary component
+                // placement picks no automatic socket, while an explicit reverse
+                // quick control (slider/panel/expression) still connects to the
+                // socket the user dragged from. Saved groups keep their own
+                // recorded boundary wiring in PlaceGroup.
+                bool smart=Preferences.Current.SmartConnections;
+                bool smartBlocked=false;
                 try {
                     if(source!=null && !occupied){
                         if(numericSlider)port=slider;
                         else if(obj is Grasshopper.Kernel.Special.GH_Panel panel &&
-                            (!reverse || (numericInput && entry.Recipe?.CanSupplyNumber(integerInput)==true)))port=panel;
-                        else if(!reverse && entry.Recipe?.Kind=="Expression" && obj is IGH_Component expr)
-                            port=expr.Params.Input[0];
-                        else port=MatchPorts(obj,source,reverse,false,from,out fallback);
+                            (!reverse || (entry.Recipe!=null &&
+                                ((entry.Recipe.CanSupplyNumber(integerInput) && (numericInput || genericInput)) ||
+                                 (textRecipe && (textInput || genericInput))))))port=panel;
+                        else if(entry.Recipe?.Kind=="Expression"){
+                            if(!reverse){
+                                // Forward Expression placement follows Smart
+                                // connections; its VariantType input accepts
+                                // numeric/toggle/generic outputs only.
+                                if(smart){
+                                    bool numericSource=CanFeedExpression(from) ||
+                                        (source is Grasshopper.Kernel.Special.GH_Panel feedPanel && PanelSuppliesNumber(feedPanel));
+                                    if(numericSource && obj is IGH_Component fexpr &&
+                                        fexpr.Params.Input.Count>0 && fexpr.Params.Input[0].SourceCount==0)
+                                        port=fexpr.Params.Input[0];
+                                }else smartBlocked=true;
+                            }else{
+                                // Reverse-created Expression is an explicit quick
+                                // control, so it may connect to a numeric or
+                                // generic target input even when Smart is off.
+                                if(CanAcceptExpression(source) && obj is IGH_Component rexpr && rexpr.Params.Output.Count>0)
+                                    port=rexpr.Params.Output[0];
+                            }
+                        }
+                        else if(smart)port=MatchPorts(obj,source,reverse,false,from,out fallback);
+                        else smartBlocked=true;
                         if(port!=null){
                             var input=reverse?source:port;
                             var output=reverse?port:source;
@@ -1016,15 +1249,16 @@ namespace WireSensei
                 doc.UndoUtil.RecordAddObjectEvent("WireSensei placement",obj);
                 doc.NewSolution(false);
                 if(source!=null){
-                    string result=occupied?"existing source preserved":port==null?"no unique compatible socket":
+                    string result=occupied?"existing source preserved":
+                        port==null?(smartBlocked?"smart connections off":"no unique compatible socket"):
                         (reverse?source:port).Sources.Contains(reverse?port:source)?"connected":"connection not retained";
                     string target=obj.Name+(port==null?"":" / "+port.Name+" ("+port.TypeName+")");
                     string start=source.Name+" ("+source.TypeName+")";
-                    Options.LastTiming+="\n"+(reverse?target+" → "+start:start+" → "+target)+": "+result;
+                    Options.LastTiming+="\n"+(reverse?target+" \u2192 "+start:start+" \u2192 "+target)+": "+result;
                     if(fallback)Options.LastTiming+=" (Smart connections fallback)";
-                    if(!reverse)Options.LastTiming+="\nSource type: "+source.Type.Name+" → "+from?.Name+
-                        " · items after solve: "+source.VolatileDataCount;
-                    if(port==null && !occupied)Options.LastTiming+="\nAvailable sockets: "+
+                    if(!reverse)Options.LastTiming+="\nSource type: "+source.Type.Name+" \u2192 "+from?.Name+
+                        " \u00b7 items after solve: "+source.VolatileDataCount;
+                    if(port==null && !occupied && !smartBlocked)Options.LastTiming+="\nAvailable sockets: "+
                         string.Join(", ",Ports(obj,reverse).Select(x=>x.Name+" ("+x.Type.Name+")"));
                 }
                 canvas.Refresh();
@@ -1033,3 +1267,4 @@ namespace WireSensei
         static void Report(Exception ex) => Rhino.RhinoApp.WriteLine("WireSensei: "+ex.Message);
     }
 }
+

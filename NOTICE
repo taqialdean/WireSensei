@@ -22,13 +22,23 @@ https://github.com/taqialdean/WireSensei
 Additional permission under GNU GPL version 3, section 7
 
 For code for which Taqieddin may grant this permission, you may link
-WireSensei with McNeel Rhino 8 or Rhino 9 and Grasshopper 1 through
-their host APIs, including RhinoCommon, Grasshopper, GH_IO and the
+WireSensei with McNeel Rhino 8 or Rhino 9 and Grasshopper 1, and with
+McNeel Rhino 9 and Grasshopper 2, through their host APIs, including
+RhinoCommon, Grasshopper, GH_IO, Grasshopper2, GrasshopperIO and the
 host-provided Eto library, and convey the resulting plugin without
 applying the GPL to the separately supplied host and host libraries.
 All other GPL obligations for WireSensei continue to apply, including
 providing Corresponding Source. This permission grants no right to
 redistribute the host or its libraries.
+
+Rhino and Grasshopper are trademarks of Robert McNeel & Associates.
+WireSensei is an independent project and is not affiliated with or
+endorsed by Robert McNeel & Associates.
+
+Release 0.3.0 (27 December 2026)
+
+Taqieddin extended the additional linking permission to Grasshopper 2
+on Rhino 9 and added Grasshopper 2 support alongside Grasshopper 1.
 
 Release 0.2.2 (23 December 2026)
 

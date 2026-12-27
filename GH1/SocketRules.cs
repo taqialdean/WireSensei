@@ -2,21 +2,15 @@
 // Copyright © Taqieddin. GNU GPL v3 only. See LICENSE and NOTICE for
 // section 7 attribution terms and linking permission for Grasshopper 1 with Rhino 8 or 9.
 using System;
-using System.Collections.Generic;
-using System.Linq;
 
 namespace WireSensei
 {
-    // Resolve only installed, visible component IDs on the existing catalog worker.
-    // No constructors, document access, usage tracking or geometry evaluation.
-    internal sealed class SocketSuggestions
+    internal static class Gh1SocketRules
     {
-        internal readonly Dictionary<Guid,Entry> Installed=new Dictionary<Guid,Entry>();
-        readonly Dictionary<Tuple<Guid,int,string>,Entry[]> rules =
-            new Dictionary<Tuple<Guid,int,string>,Entry[]>();
-
-        internal SocketSuggestions(List<Entry> catalog)
+        internal static void Register(SocketSuggestions suggestions)
         {
+            void Add(Guid owner,int port,string key,params Guid[] targets)
+                => suggestions.Add(owner,port,key,targets);
             var Amplitude=new Guid("6ec39468-dae7-4ffa-a766-f2ab22a2c62e");
             var Area=new Guid("86b28a7e-94d9-4791-8306-e13e10d5f8d5");
             var BBClosest=new Guid("1e6b0dbb-29a6-4ede-938f-d1280d9e46fd");
@@ -103,13 +97,6 @@ namespace WireSensei
             var UnitVector=new Guid("d2da1306-259a-4994-85a4-672d8a4c7805");
             var VectorCrossProduct=new Guid("2a5cfb31-028a-4b34-b4e1-9b20ae15312e");
             var VectorDotProduct=new Guid("43b9ea8f-f772-40f2-9880-011a9c3cbbb0");
-            var installed=Installed;
-            foreach(var e in catalog)installed[e.Id]=e;
-            void Add(Guid owner,int port,string key,params Guid[] targets){
-                if(!installed.ContainsKey(owner))return;
-                var tips=targets.Where(installed.ContainsKey).Select(id=>installed[id]).ToArray();
-                if(tips.Length>0)rules.Add(Tuple.Create(owner,port,key),tips);
-            }
             // Zero-based sockets. A leading minus means a drag from an input.
             Add(Circle,0,"cr",BoundarySurfaces,Extrude,DivideCurve,OffsetCurve);
             Add(CircleCNR,0,"cr",BoundarySurfaces,Extrude,DivideCurve);
@@ -253,25 +240,6 @@ namespace WireSensei
             Add(ColourRGB,0,"dp",InterpolateColours,CreateOGLMaterial);
             Add(ColourHSV,0,"dp",InterpolateColours,CreateOGLMaterial);
             Add(InterpolateColours,0,"dp",CreateOGLMaterial);
-        }
-        internal Entry[] Get(Guid owner,int index,Context type,bool reverse){
-            return Lookup(Tuple.Create(owner,index,(reverse?"-":"")+type.Alias));
-        }
-        internal Entry[] Lookup(Tuple<Guid,int,string> key){
-            rules.TryGetValue(key,out var tips);
-            return tips;
-        }
-
-        internal IEnumerable<Tuple<Guid,int,string>> Keys=>rules.Keys;
-        internal static IEnumerable<Entry> Ordered(List<Entry> items,Entry[] tips){
-            if(tips==null)return items;
-            return WithSuggestions(items,tips);
-        }
-        static IEnumerable<Entry> WithSuggestions(List<Entry> items,Entry[] tips){
-            var shown=new HashSet<Guid>();
-            foreach(var tip in tips)if(shown.Add(tip.Id))yield return tip;
-            for(int i=0;i<items.Count;i++)
-                if(!shown.Contains(items[i].Id))yield return items[i];
         }
     }
 }

@@ -5,12 +5,17 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using System.Xml;
 using System.Xml.Serialization;
 
 namespace WireSensei
 {
+    public sealed class LearnedTip
+    {
+        public Guid Owner,Target;
+        public int Port,Files;
+        public bool Reverse;
+    }
     public sealed class FileVotes
     {
         [XmlAttribute] public Guid Id;
@@ -33,7 +38,7 @@ namespace WireSensei
         public List<LearnedTip> Legacy=new List<LearnedTip>();
         internal static string Vote(Guid owner,int port,bool reverse,Guid target)=>
             owner.ToString("N")+":"+port+":"+(reverse?"I":"O")+":"+target.ToString("N");
-        static LearnedTip Parse(string s){
+        internal static LearnedTip Parse(string s){
             var v=(s??"").Split(':');
             if(v.Length!=4 || !Guid.TryParseExact(v[0],"N",out var a) || a==Guid.Empty ||
                 !int.TryParse(v[1],out var i) || i<0 || (v[2]!="I" && v[2]!="O") ||
@@ -112,26 +117,6 @@ namespace WireSensei
                 if(new FileInfo(temp).Length>Limit)throw new InvalidDataException("Profile exceeds 32 MiB.");
                 if(File.Exists(path))File.Replace(temp,path,null);else File.Move(temp,path);
             }finally{if(File.Exists(temp))File.Delete(temp);}
-        }
-    }
-
-    internal static class LearningStore
-    {
-        internal static readonly string PathName=Path.Combine(Path.GetDirectoryName(Preferences.FileName),"learning.xml");
-        // Serialize read/modify/write across Rhino processes. Called off the canvas thread.
-        internal static LearningProfile Update(LearningProfile delta,bool direct,bool reset,List<LearnedTip> legacy,string path=null){
-            path=path??PathName;
-            using(var mutex=new Mutex(false,@"Local\WireSenseiLearningV1")){
-                try{if(!mutex.WaitOne(15000))throw new IOException("Profile busy. Try again.");}
-                catch(AbandonedMutexException){}
-                try{
-                    var p=reset?new LearningProfile():File.Exists(path)?LearningProfile.Read(path):
-                        new LearningProfile{Legacy=legacy};
-                    if(delta!=null)p.Merge(delta,direct);
-                    if(reset || delta!=null)p.Write(path);
-                    return p;
-                }finally{mutex.ReleaseMutex();}
-            }
         }
     }
 }

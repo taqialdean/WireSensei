@@ -1,4 +1,4 @@
-// WireSensei by Taqieddin · https://github.com/taqialdean/WireSensei
+﻿// WireSensei by Taqieddin · https://github.com/taqialdean/WireSensei
 // Copyright © Taqieddin. GNU GPL v3 only. See LICENSE and NOTICE for
 // section 7 attribution terms and linking permission for Grasshopper 1 with Rhino 8 or 9.
 using System;
@@ -49,16 +49,16 @@ namespace WireSensei
                 }
             },TaskScheduler.Default);
         }
-        static string Summary()=>$"{files} definitions · {uses} recorded wires · {Scores.Count(t=>t.Files>=2)} eligible directions";
+        static string Summary()=>$"{files} definitions | {uses} recorded wires | {Scores.Count(t=>t.Files>=2)} eligible directions";
         internal static Func<string> Inspector;
         internal static void Add(ToolStripMenuItem root){
             var menu=new ToolStripMenuItem("Learning");
             Fill(menu.DropDownItems);
             root.DropDownItems.Add(menu);
-            root.DropDownItems.Add(new ToolStripMenuItem("Learn from files…",null,(s,e)=>Import(false)){Enabled=!importing});
+            root.DropDownItems.Add(new ToolStripMenuItem("Learn from files...",null,(s,e)=>Import(false)){Enabled=!importing});
         }
         internal static void Fill(ToolStripItemCollection items){
-            items.Add(new ToolStripMenuItem("Statistical ranking",null,(s,e)=>{
+            items.Add(new ToolStripMenuItem("Statistical learning",null,(s,e)=>{
                 P.StatisticalRanking=!P.StatisticalRanking;
                 try{P.Save(Preferences.FileName);}
                 catch(Exception ex){P.StatisticalRanking=!P.StatisticalRanking;MessageBox.Show(ex.Message);}
@@ -68,51 +68,33 @@ namespace WireSensei
                 if(!P.ContinuousLearning)Startup.Active()?.ForgetPending();
                 try{P.Save(Preferences.FileName);}catch(Exception ex){P.ContinuousLearning=!P.ContinuousLearning;MessageBox.Show(ex.Message);}
             }){Checked=P.ContinuousLearning,ToolTipText="Remember new direct wires that remain connected for two seconds. Stored locally."});
-            items.Add("Inspect last ranking…",null,(s,e)=>MessageBox.Show(Instances.DocumentEditor,
-                Inspector?.Invoke()??"Open search from a component socket first.","WireSensei · Last unfiltered ranking"));
-            items.Add("View statistics…",null,(s,e)=>Statistics());
-            items.Add(new ToolStripMenuItem("Learn from files…",null,(s,e)=>Import(false)){Enabled=!importing});
-            items.Add("Export profile…",null,(s,e)=>Export());
-            items.Add(new ToolStripMenuItem("Import and merge profile…",null,(s,e)=>Import(true)){Enabled=!importing});
-            items.Add(new ToolStripMenuItem("Reset learning history…",null,(s,e)=>{
+            items.Add("Inspect last ranking...",null,(s,e)=>MessageBox.Show(Instances.DocumentEditor,
+                Inspector?.Invoke()??"Open search from a component socket first.","WireSensei - Last unfiltered ranking"));
+            items.Add("View statistics...",null,(s,e)=>Statistics());
+            items.Add(new ToolStripMenuItem("Learn from files...",null,(s,e)=>Import(false)){Enabled=!importing});
+            items.Add("Export profile...",null,(s,e)=>Export());
+            items.Add(new ToolStripMenuItem("Import and merge profile...",null,(s,e)=>Import(true)){Enabled=!importing});
+            items.Add(new ToolStripMenuItem("Reset learning history...",null,(s,e)=>{
                 if(MessageBox.Show("Clear imported and recorded learning on this PC? This cannot be undone. Your groups and stars stay. Export first if you need a copy.",
                     "WireSensei",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
                 Startup.Active()?.ForgetPending();
                 Commit(null,false,true,true);
             }){Enabled=!importing});
         }
-        static void Statistics(){
-            using(var f=new Form{Text="WireSensei   /   Learning statistics",Width=780,Height=510,
-                StartPosition=FormStartPosition.CenterParent,MinimizeBox=false}){
-                var listener=Startup.Active();
-                string Name(Guid id)=>listener?.ComponentName(id)??id.ToString();
-                var table=new ListView{Dock=DockStyle.Fill,View=View.Details,FullRowSelect=true};
-                table.Columns.Add("Component",215);table.Columns.Add("Drag from",105);
-                table.Columns.Add("Suggested component",300);table.Columns.Add("Count",80);
-                f.Controls.Add(table);
-                var header=new Label{Dock=DockStyle.Top,Height=50};
-                f.Controls.Add(header);
-                var filter=new TextBox{Dock=DockStyle.Top,AccessibleName="Filter recorded connections"};
-                f.Controls.Add(filter);
-                header.SendToBack();
-                void Reload(){
-                    table.BeginUpdate();
-                    try{
-                        header.Text=error??(Summary()+"\nFilter by component below. Showing up to 1,000 matches. Recording "+(P.ContinuousLearning?"on":"off")+".");
-                        table.Items.Clear();
-                        var term=filter.Text.Trim();
-                        foreach(var t in Scores.Where(t=>term.Length==0 ||
-                            Name(t.Owner).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0 ||
-                            Name(t.Target).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0).Take(1000))
-                            table.Items.Add(new ListViewItem(new[]{Name(t.Owner),
-                            (t.Reverse?"Input ":"Output ")+(t.Port+1),Name(t.Target),t.Files.ToString()}));
-                    }finally{table.EndUpdate();}
-                }
-                filter.TextChanged+=(s,e)=>Reload();
-                Reload();Updated+=Reload;
-                try{f.ShowDialog(Instances.DocumentEditor);}finally{Updated-=Reload;}
-            }
+        /// <summary>Reads the current GH1 learning profile without writing it, for Options and Statistics views.</summary>
+        internal static LearningProfile ProfileSnapshot()=>LearningStore.Update(null,false,false,Scores);
+        static StatisticsForm statistics;
+        /// <summary>Opens the redesigned GH1 statistics window modelessly and reuses one instance.</summary>
+        internal static void ShowStatistics(){
+            if(statistics!=null && !statistics.IsDisposed){statistics.Reload();statistics.BringToFront();return;}
+            var form=new StatisticsForm();
+            statistics=form;
+            form.FormClosed+=(s,e)=>{if(ReferenceEquals(statistics,form))statistics=null;};
+            var editor=Instances.DocumentEditor;
+            if(editor!=null && !editor.IsDisposed)form.Show(editor);else form.Show();
         }
+        /// <summary>Compatibility entry for the Learning menu's View statistics action.</summary>
+        static void Statistics()=>ShowStatistics();
         static bool Reserved(string path){
             var p=Path.GetFullPath(path);
             return new[]{Preferences.FileName,Preferences.FileName+".bak",LearningStore.PathName}
@@ -163,3 +145,5 @@ namespace WireSensei
         }
     }
 }
+
+
