@@ -35,6 +35,12 @@ Rhino and Grasshopper are trademarks of Robert McNeel & Associates.
 WireSensei is an independent project and is not affiliated with or
 endorsed by Robert McNeel & Associates.
 
+Release 0.3.0.1 / 0.3.0.2 (28 December 2026)
+
+Host-specific build versions: 0.3.0.1 is the Grasshopper 1 (GH1)
+build and 0.3.0.2 is the Grasshopper 2 (GH2) build. The additional
+linking permission and license terms are unchanged from release 0.3.0.
+
 Release 0.3.0 (27 December 2026)
 
 Taqieddin extended the additional linking permission to Grasshopper 2

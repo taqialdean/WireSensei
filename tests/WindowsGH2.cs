@@ -57,7 +57,7 @@ public static class WindowsGH2 {
    }else Log("Using preloaded plugin "+preloaded.Location);
    var asm=Loaded();
    Log(asm.FullName+" "+asm.Location);
-   if(!string.Equals(Path.GetFullPath(file),Path.GetFullPath(asm.Location),StringComparison.OrdinalIgnoreCase) || asm.GetName().Version.ToString()!="0.3.0.0")throw new Exception("Unexpected build");
+   if(!string.Equals(Path.GetFullPath(file),Path.GetFullPath(asm.Location),StringComparison.OrdinalIgnoreCase) || asm.GetName().Version.ToString()!="0.3.0.2")throw new Exception("Unexpected build");
    // Isolate automated checks from the machine's real GH2 learning profile:
    // point the runtime store at a missing temp file so the catalog carries no
    // learned votes, then wait for the listener to rebuild its catalog job.
@@ -603,7 +603,7 @@ public static class WindowsGH2 {
       throw new Exception("About dialog background should match the sampled brand cream, got "+about.BackgroundColor);
      var aboutContent=(string)Get(about,"versionLine");
      var aboutLicense=(string)Get(about,"licenseLine");
-     if(!aboutContent.Contains("0.3.0 beta") || aboutContent.Contains("0.3.0.0") || !aboutLicense.Contains("GNU GPL"))throw new Exception("About content missing version/license: "+aboutContent);
+     if(!aboutContent.Contains("0.3.0.2 beta") || !aboutLicense.Contains("GNU GPL"))throw new Exception("About content missing version/license: "+aboutContent);
      var aboutLinks=(string[])Get(about,"linkTexts");
      if(aboutLinks.Length!=4)throw new Exception("About links missing");
      var aboutLinkRects=(RectangleF[])Get(about,"linkRects");

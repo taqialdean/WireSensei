@@ -70,6 +70,8 @@ static class CoreTests
         Check(UiStyle.GhListHeight==326 && UiStyle.PreviewCardHeight==236 && UiStyle.CompactPreviewHeight==100 && UiStyle.CardHeight==372,"Compact native Grasshopper list and preview heights");
         Check(UiStyle.Blend(unchecked((int)0xFF000000),unchecked((int)0xFFFFFFFF),0.5)==unchecked((int)0xFF808080),"Accent blend midpoint");
         Check(UiStyle.Blend(unchecked((int)0xFF112233),unchecked((int)0xFF445566),0)==unchecked((int)0xFF112233),"Accent blend zero");
+        Check(UiStyle.VersionLabel(new Version(0,3,0,1))=="0.3.0.1","Host version label GH1");
+        Check(UiStyle.VersionLabel(new Version(0,3,0,2))=="0.3.0.2","Host version label GH2");
         Console.WriteLine(checks+" shared core checks passed without host references");
     }
 }

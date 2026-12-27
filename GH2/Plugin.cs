@@ -1,4 +1,4 @@
-// WireSensei by Taqieddin · GPL-3.0-only · See LICENSE and NOTICE.
+﻿// WireSensei by Taqieddin · GPL-3.0-only · See LICENSE and NOTICE.
 using System;
 using System.Linq;
 using System.Reflection;
@@ -15,8 +15,8 @@ using Eto.Drawing;
 [assembly: Guid("f352d48e-1bb5-4922-9c55-3d63e1fc92a2")]
 [assembly: AssemblyTitle("WireSensei GH2")]
 [assembly: AssemblyCompany("Taqieddin")]
-[assembly: AssemblyDescription("WireSensei wire search for Grasshopper 2 • preview")]
-[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyDescription("WireSensei wire search for Grasshopper 2")]
+[assembly: AssemblyVersion("0.3.0.2")]
 
 namespace WireSensei.GH2
 {

@@ -13,7 +13,7 @@ using Grasshopper.GUI.Canvas.Interaction;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Types;
 
-[assembly: System.Reflection.AssemblyVersion("0.3.0.0")]
+[assembly: System.Reflection.AssemblyVersion("0.3.0.1")]
 [assembly: System.Reflection.AssemblyCopyright("Copyright \u00a9 Taqieddin")]
 namespace WireSensei
 {

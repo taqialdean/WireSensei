@@ -67,9 +67,9 @@ namespace WireSensei
         internal static readonly string[] DesignNames={"Grasshopper","Minimal","Soft"};
 
         /// <summary>
-        /// Compact user-facing version label ("0.3.0" for assembly 0.3.0.0;
-        /// keeps a fourth part only when a non-zero revision is present). Assembly
-        /// identity still uses the standard four-part version.
+        /// Compact user-facing version label ("0.3.0" for assembly 0.3.0.0).
+        /// A non-zero fourth part is kept so the host builds are distinct
+        /// ("0.3.0.1" for Grasshopper 1 and "0.3.0.2" for Grasshopper 2).
         /// </summary>
         internal static string VersionLabel(Version version)
         {

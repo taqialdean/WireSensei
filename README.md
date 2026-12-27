@@ -4,25 +4,31 @@
 
 WireSensei suggests components before you type. Drag from an output to find what can use it, or drag backwards from an input to find what can supply it. Choose a result and WireSensei places it on the canvas and tries to connect the matching socket.
 
-**0.2.3.1 development revision** · Grasshopper 1 · Rhino 8 and 9 on Windows
+## Two host versions
 
-[GH2 preview 0.2.5 and installation](GH2-PREVIEW.md) · [Shared architecture](ARCHITECTURE.md). The following feature guide describes GH1.
+WireSensei is published as two separate versions, one for each Grasshopper editor:
 
-## Popup motion and typing
+| Version | Editor | Requirements | Download |
+| --- | --- | --- | --- |
+| **0.3.0.1** | Grasshopper 1 (GH1) | Rhino 8 and 9 on Windows | [WireSensei-0.3.0.1-GH1-Windows.zip](https://github.com/taqialdean/WireSensei/releases/download/v0.3.0.1/WireSensei-0.3.0.1-GH1-Windows.zip) |
+| **0.3.0.2** | Grasshopper 2 (GH2) | Rhino 9 on Windows | [WireSensei-0.3.0.2-GH2-Windows.zip](https://github.com/taqialdean/WireSensei/releases/download/v0.3.0.2/WireSensei-0.3.0.2-GH2-Windows.zip) |
 
-Open **WireSensei → Popup motion**. System uses a 60 ms fade when Windows allows client-area animations. Choose Instant, Subtle (60 ms) or Soft (90 ms) to override it. The field stays in place. Start typing right away to finish the transition. A key sent to the active canvas during focus recovery can reach the open search box.
+[Release notes 0.3.0.1](https://github.com/taqialdean/WireSensei/releases/tag/v0.3.0.1) · [Release notes 0.3.0.2](https://github.com/taqialdean/WireSensei/releases/tag/v0.3.0.2) · [Source code](https://github.com/taqialdean/WireSensei/releases) · [Report an issue](https://github.com/taqialdean/WireSensei/issues)
 
-Built against Rhino 8.0 references. Live Rhino 8 testing is pending. This development snapshot includes source and license files.
+Both versions share the 0.3 feature set. Install only the version for the editor you use; Grasshopper 1 and Grasshopper 2 keep separate plugins, preferences, saved groups and learning histories.
 
-## What's new in 0.2.2
+**Rhino Package Manager (Yak):** the Package Manager versions are the same as the plugin versions: **WireSensei 0.3.0.1** is the Grasshopper 1 (GH1) build and **WireSensei 0.3.0.2** is the Grasshopper 2 (GH2) build. Each package description states Grasshopper 1 (GH1) or Grasshopper 2 (GH2).
 
-WireSensei now checks for an empty drop as soon as Grasshopper finishes handling the wire. You can start typing while the component list loads. If Grasshopper completes a connection, search stays closed.
+## What's new in the 0.3 series
 
-**Try it with Series.** Drag backwards from the unconnected **Count** input to empty canvas, type `//99` and press **Enter**. WireSensei creates a Panel containing `99` and connects it to Count. This also works for Start and Step. Integer inputs need whole numbers. Existing incoming wires stay in place.
+- **Grasshopper 2 support (version 0.3.0.2):** drag-to-search workflow in Grasshopper 2 with native catalog search, content-aware typed queries and smart connections; quick creation (Number Slider, native Text Input, native Value and Expression); three popup designs and three preview layouts; custom palettes, popup motion and a configurable search shortcut; favorites and a Favorites & Groups rail; saved groups captured from the canvas with layout, settings, internal wires and boundary connections where available; optional local learning in its own `WireSensei-GH2.wslearn` profile; and branded Options, Statistics and About windows. Grasshopper 2 stores its settings in `%APPDATA%\Grasshopper2\Settings` and never reads or writes Grasshopper 1 data.
+- **Grasshopper 1 refresh (version 0.3.0.1):** updated popup and Options, Statistics and About windows in the WireSensei style, with the search field at the bottom in all three designs; custom palettes with RGB/HSV controls and opacity; a Favorites & Groups rail in Detached, Docked and No rail modes; updated defaults (Grasshopper design, Follow GH2 accent, Detached rail); whole-token search parsing for aliases and group tokens such as `@group1` and `fv`; numeric-family socket preference (for example Number → Divide Domain `Count`); and quick-control wiring fixes for numeric and text Panels, sliders and Expressions.
+- **Both hosts:** shared search grammar, ranking, quick-creation rules and palette tokens in `Core/`; verified aliases and operator symbols; general type-aware smart connections; Expression and Value contracts that follow the value type.
+- **Checks on the 0.3.0.1/0.3.0.2 builds:** 31 shared Core checks, 354 logic and search checks, 75 Grasshopper 1 isolated scenario checks and 83 Grasshopper 2 isolated scenario checks, plus Grasshopper 2 hook checks passed. Live smoke checks were run in Rhino 9.2 on Windows.
 
 ## Try it with Divide Curve
 
-Drag from three different outputs on the same component and see how the suggestions change.
+Drag from three different outputs on the same Grasshopper 1 component and see how the suggestions change.
 
 | Drag from | Suggestions you might see |
 | --- | --- |
@@ -30,67 +36,143 @@ Drag from three different outputs on the same component and see how the suggesti
 | Tangents | Amplitude, Line SDL, Plane Normal |
 | Parameters | Shatter, Evaluate Curve, Perp Frame |
 
-WireSensei considers the data type, component, exact socket and wire direction. Results can vary with your installed libraries and learning settings. You can search both native and third-party components.
+WireSensei considers the data type, component, exact socket and wire direction. Results can vary with your installed libraries and learning settings. Search covers native and third-party components in both hosts.
+
+In **Grasshopper 2** on Rhino 9, try:
+
+- Type `z` (World Z), `cnr` (Circle From Normal) or `dbd` (Divide By Distance).
+- Drag from Scale and choose Weave — the wire lands on `List 0`.
+- Drag from a numeric slider output, type `f(x)=x*2` and press **Enter** to create and connect an Expression.
+- Type `0.00..50..200.00` for a Number Slider. Three-number ranges are `lower..current..upper` and must ascend; `0.00..50..20.00` is rejected because 50 is above 20.
 
 ## Install
 
-1. Build from source or use the earlier 0.2.3 test ZIP. Use a disposable definition. Back up your current plugin outside all Grasshopper load folders before replacing it. If Package Manager already supplies WireSensei, use a separate test profile or remove the package before a manual installation. Use one installation method to avoid duplicate copies.
+### Grasshopper 1 · version 0.3.0.1 · Rhino 8 or 9 · Windows
+
+1. Download `WireSensei-0.3.0.1-GH1-Windows.zip` (or install **WireSensei 0.3.0.1** from Rhino Package Manager).
 2. In Grasshopper, open **File → Special Folders → Components Folder**.
 3. Leave the folder open, save your work and close Rhino.
-4. Copy `WireSensei.gha` into that folder, replacing any previous copy.
-5. Restart Rhino and open Grasshopper. Check **WireSensei → About WireSensei** for **0.2.3.1** in this development build or **0.2.3** in the earlier test ZIP.
+4. Copy **WireSensei.gha** into that folder, replacing any previous copy. Use one installation method to avoid duplicate copies.
+5. Restart Rhino, open Grasshopper and check **WireSensei → About WireSensei** for **0.3.0.1 beta**.
 
-This is a GH1 build. For rollback, close Rhino and restore the previous plugin using its original installation method. To uninstall, close Rhino and remove `WireSensei.gha`. Your preferences, groups and learning history stay on your computer.
+To update from 0.2.x or 0.3.0, replace `WireSensei.gha`. Your preferences, saved groups and learning history stay on your computer. To uninstall, close Rhino and remove `WireSensei.gha`.
+
+### Grasshopper 2 · version 0.3.0.2 · Rhino 9 · Windows
+
+1. Download `WireSensei-0.3.0.2-GH2-Windows.zip` (or install **WireSensei 0.3.0.2** from Rhino Package Manager).
+2. Extract `WireSensei-GH2.rhp` into a permanent folder you will keep.
+3. In Rhino 9, run `GH2Plugins`, click **Install...** and select `WireSensei-GH2.rhp`.
+4. Keep only one registered copy of the plugin.
+5. Load Grasshopper 2 and check **WireSensei → About WireSensei** for **0.3.0.2 beta**.
+
+Both plugins can be installed together in Rhino 9. They use separate settings and learning files and do not share data. To update, install the new `.rhp` the same way. To uninstall, close Rhino, remove the plugin in the Grasshopper 2 plugin manager and delete the file. Your settings and learning history remain.
 
 ## Quick controls
 
 | Action | How |
 | --- | --- |
-| Search without a wire | Focus the canvas and press **Tab twice**. This also works before opening a definition. |
+| Search without a wire | Focus the canvas and press **Tab twice**. This also works before opening a definition. Change the shortcut in **Options → General**. |
 | Navigate and place | Use **↑** and **↓**, then **Enter** |
 | Cancel | **Esc** |
 | Add or remove a favorite | **Ctrl + right-click** a result |
-| Browse favorites | Select **★** |
-| Insert a saved group | Select **Groups**, then choose a group |
-| Browse individual group members | **Shift + click** a group |
+| Browse favorites | Select the star rail button, or type `@fv`. `@:fv` always means favorites. |
+| Insert a saved group | Select the groups rail button, select **Groups**, or type its `@alias` or `@gr` |
+| Browse individual group members | **Shift + click** a group row |
 
-You can also type a Grasshopper alias, a mathematical operator, `//6` for a panel or `0.5<5<5.000` for a number slider.
+## Quick creation from search
+
+Type these in the search box. Quick-create rows appear first; clicking or pressing Enter places the control. Existing wires stay in place, and one Undo removes the new control and wire.
+
+| Type | Result |
+| --- | --- |
+| `7`, `.50`, `5<10<20`, `5..10..20`, `0.00..50..200.00` | Number Slider. Three-number ranges use `lower..current..upper` and must ascend. |
+| `//99`, `//-0.25` | Numeric Panel in Grasshopper 1; native Value in Grasshopper 2 |
+| `//hello` | Text Panel in Grasshopper 1; text Value in Grasshopper 2 |
+| `"hello` | Text Panel in Grasshopper 1; native Text Input in Grasshopper 2 |
+| `f(x)=x*2`, `F(t)=t+1`, `f(x)=x+5` | Expression. Grasshopper 1 uses one variable; Grasshopper 2 supports up to two variables (`x` and `y`). |
+
+Reverse-drag from a free compatible input to create and wire a quick control. Forward placement of a quick Expression needs **Smart connections** on; incompatible sources such as curves or text Values are left unwired, while numeric sources connect.
+
+## Search syntax
+
+- **Aliases and names:** try `amplitude` (Resize Vector), `divide curve`, `deconstruct point`, `construct point`, `nurbs curve`, `interpolate`, `end points`, `number slider`, `cnr` (Circle From Normal in Grasshopper 2) and `dbd` (Divide By Distance in Grasshopper 2).
+- **Mathematical operators:** `+`, `-`, `*`, `/`, `×`, `÷`, `>`, `<`.
+- **Context filters:** `@cr`, `@pt`, `@nu`, `@dm`, `@sf`, `@dp`, `@br`, `@me`, `@vc`, `@da`, `@dt`, `@li`, `@tx` and similar tokens; `@:cr`, `@:pt`, `@:nu` and other `@:` lists show curated directional suggestions.
+- **Saved groups:** `@group-name` recalls a group by its alias. `@gr` lists groups and `@fv` lists favorites.
+
+Available components depend on what is installed. Grasshopper 1 and Grasshopper 2 have different catalogs, so some aliases and suggestions differ between hosts.
 
 ## Reuse a workflow
 
-Select components on the canvas and choose **WireSensei → Assign group from selection**. Give the group a name and alias. WireSensei saves the layout, component settings, internal wires and connection points.
+Select components on the canvas and choose **WireSensei → Assign group from selection...**. Give the group a name and alias. WireSensei saves the layout, component settings, internal wires and connection points; Grasshopper 2 groups also restore saved incoming and outgoing boundary wiring when that data is available.
 
-Eight editable presets are included. Try **Loft+Options** or **TreeBranch+Construct Path**. Type `@loft` to recall Loft+Options directly. Some saved groups need third-party components installed on your computer.
+Grasshopper 1 includes eight editable starter presets:
+
+| Preset | Alias |
+| --- | --- |
+| Loft + Options | `@loft` |
+| Relative Item + Concatenate | `@relitem-con` |
+| Relative Items + Concatenate | `@relitems-con` |
+| Remap + Graph Mapper | `@remap-graph` |
+| Loft + Merge (Graft) | `@loft-merge` |
+| Tree Branch + Construct Path | `@tbranch-path` |
+| Tree Branch + Concatenate | `@tbranch-conc` |
+| Branch in Tree | `@branch-tree` |
+
+Grasshopper 2 has no starter presets; create your own from a selection. Some saved groups need third-party components installed on your computer. Favorites are a separate list and do not affect suggestion ranking.
 
 ## Make it yours
 
-Open **WireSensei → Options** to change the shortcut, manage groups and favorites, or choose **Minimal**, **Grasshopper** or **Soft**. Each layout can use any color palette. New installations start with Minimal and Porcelain.
+Open **WireSensei → Options...** to change the shortcut, manage learning, choose a design or customize colors, or manage favorites and groups.
 
-### Optional local learning
+- **Designs:** Grasshopper, Minimal and Soft. Each keeps the search field at the bottom of the list card. New installations start with the Grasshopper design, the Follow GH2 accent and the Detached rail. Existing saved settings are preserved.
+- **Preview layouts (Grasshopper 2):** Preview & description, Preview only, or No sidebar. Grasshopper 1 shows component icons and suggestions without a preview sidebar.
+- **Rail:** Detached, Docked, or No rail. The favorites and groups tokens still work when the rail is hidden.
+- **Colors:** Follow the Grasshopper 2 palette, choose another accent, or create and edit custom palettes with RGB or HSV controls and opacity.
+- **Popup motion:** change it in the **WireSensei → Popup motion** menu (System, Instant, Subtle or Soft in Grasshopper 2).
+- **Search shortcut:** change or record it in **Options → General**.
+
+## Optional local learning
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Statistical ranking | On | Uses saved connection statistics to reorder suggestions |
 | Continuous learning | Off | Records new connections that stay in place for at least two seconds |
 
-Use **WireSensei → Learning** to inspect suggestions, learn from selected files or reset learning history. Turning both settings off keeps the built-in suggestions and preserves existing history.
+Use **WireSensei → Learning** to inspect suggestions, view statistics, import or reset learning history. Grasshopper 1 can also learn from `.gh` and `.ghx` files you choose; that importer is Grasshopper 1 only. Turning both learning settings off keeps the built-in suggestions and preserves existing history.
 
-WireSensei has no telemetry or upload service. Preferences, saved groups and learning history are stored under `%APPDATA%\WireSensei`. Saved groups can contain geometry, scripts and other component settings. Keep your settings files and backups private.
+WireSensei has no telemetry or upload service. Grasshopper 1 stores preferences and learning under `%APPDATA%\WireSensei`; Grasshopper 2 stores its own under `%APPDATA%\Grasshopper2\Settings` (`WireSensei-GH2.ghs` and `WireSensei-GH2.wslearn`). The two hosts never read or write each other's files. Saved groups can contain geometry, scripts and other component settings; keep your settings files and backups private.
 
-## Beta feedback
+## Beta notes and known differences
 
-Test on a copy of important definitions. Dynamic sockets, ambiguous inputs and third-party shortcuts can still cause unexpected behavior. Grasshopper checks whether connected values can convert.
+This is a beta release. Test on copies of important definitions.
 
-If a wire fails to connect, check **WireSensei → Last popup timing**. When [reporting an issue](https://github.com/taqialdean/WireSensei/issues), include your Rhino and WireSensei versions, component and socket names, wire direction, and what you expected to happen.
+- Dynamic sockets, ambiguous inputs, generic types and third-party shortcuts can still need manual wiring. Grasshopper checks whether connected values can convert. If a wire is not placed as expected, check **WireSensei → Last popup timing**.
+- Grasshopper 1 has no preview sidebar (its host exposes component icons and suggestions only).
+- Grasshopper 2 has no Grasshopper 1 starter group presets and no `.gh`/`.ghx` file-learning importer; create groups from your canvas selection. Quick text and value objects use native Grasshopper 2 Text Input and Value components instead of Grasshopper 1 Panels.
+- Verified socket-specific suggestion rules are more extensive in Grasshopper 1. Grasshopper 2 uses its native contract model plus a smaller set of verified rules because many Grasshopper 1 components and ports do not exist in Grasshopper 2.
+- Expression variables: Grasshopper 1 creates a single-variable Expression; Grasshopper 2 supports up to two variables and maps a declared variable name to `x`.
+- Grasshopper 1 runs in Rhino 8 and 9 on Windows (built against Rhino 8 references). Grasshopper 2 requires Rhino 9 on Windows. The 0.3.0.1/0.3.0.2 live checks were run in Rhino 9.2.
+
+When [reporting an issue](https://github.com/taqialdean/WireSensei/issues), include your Rhino and WireSensei versions, component and socket names, wire direction, and what you expected to happen. Include **WireSensei → Last popup timing** if a popup or connection was missed.
 
 ## Build from source
 
-Keep the Core, GH1, GH2 and tests folders next to the build scripts. It contains the plugin source, build scripts, tests and bundled group presets.
+Extract a source package from the [releases page](https://github.com/taqialdean/WireSensei/releases), or clone this repository. The source uses shared C# files compiled directly into each plugin, with no extra shared DLL. The Grasshopper 1 assembly version is 0.3.0.1; the Grasshopper 2 assembly version is 0.3.0.2.
 
-Install Visual Studio 2022 with C# desktop tools, .NET Framework 4.8 targeting files and Rhino 8 with Grasshopper. Run `build.cmd` to run the automated checks and compile `bin\WireSensei.gha`. Set `RHINO8` and `CSC` if your installation paths differ.
+Requirements: Windows, Visual Studio 2022 C# build tools (Roslyn `csc.exe`), Rhino 8 with Grasshopper 1 references, and Rhino 9 with Grasshopper 2 references. The build scripts try `G:\Program Files\Rhino 8` / `G:\Program Files\Rhino 9`, then `%ProgramFiles%\Rhino 8` / `%ProgramFiles%\Rhino 9`. Set the `RHINO8`, `RHINO9` or `CSC` environment variables if your paths differ.
+
+- `build.cmd` runs the shared Core checks and logic tests, checks the plugin manifest, and builds `bin\WireSensei.gha`.
+- `check-gh2.cmd` builds `bin\WireSensei-GH2.rhp`.
+- `build-gh2-test.cmd` calls `check-gh2.cmd` and compiles the Grasshopper 2 test library.
+- `test-palette.cmd` and `test-focus.cmd` run Grasshopper 1 smoke tests.
+
+Outputs are written to `bin\`; copy them to your test host or plugin folder. Host assemblies are referenced at compile time, not redistributed.
 
 ## Credits and license
 
 [WireSensei](https://github.com/taqialdean/WireSensei) by [Taqieddin](https://github.com/taqialdean) · Copyright © Taqieddin. Inspired by the wire search in **Blender Geometry Nodes** and the reusable groups in **Polymita**.
 
-Distributed under [GNU GPL v3 only](LICENSE) (GPL-3.0-only), without warranty. See [NOTICE](NOTICE) for section 7 attribution terms and additional permission to link with Grasshopper 1 on Rhino 8 or 9. Rhino, Grasshopper and their host libraries are supplied separately.
+Distributed under [GNU GPL v3 only](LICENSE) (GPL-3.0-only), without warranty. See [NOTICE](NOTICE) for section 7 attribution terms and additional permission to link with Grasshopper 1 on Rhino 8 or 9 and Grasshopper 2 on Rhino 9. Rhino, Grasshopper and their host libraries are supplied separately and are not included.
+
+Rhino and Grasshopper are trademarks of Robert McNeel & Associates. WireSensei is an independent project and is not affiliated with or endorsed by Robert McNeel & Associates.
