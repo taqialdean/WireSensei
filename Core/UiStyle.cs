@@ -68,8 +68,8 @@ namespace WireSensei
 
         /// <summary>
         /// Compact user-facing version label ("0.3.0" for assembly 0.3.0.0).
-        /// A non-zero fourth part is kept so the host builds are distinct
-        /// ("0.3.0.1" for Grasshopper 1 and "0.3.0.2" for Grasshopper 2).
+        /// A non-zero fourth part is kept if a future build uses revision numbers
+        /// (for example "0.3.0.1"), while the combined 0.3.0 package shows "0.3.0".
         /// </summary>
         internal static string VersionLabel(Version version)
         {

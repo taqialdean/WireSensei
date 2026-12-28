@@ -16,7 +16,7 @@ using Eto.Drawing;
 [assembly: AssemblyTitle("WireSensei GH2")]
 [assembly: AssemblyCompany("Taqieddin")]
 [assembly: AssemblyDescription("WireSensei wire search for Grasshopper 2")]
-[assembly: AssemblyVersion("0.3.0.2")]
+[assembly: AssemblyVersion("0.3.0.0")]
 
 namespace WireSensei.GH2
 {

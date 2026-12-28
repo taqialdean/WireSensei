@@ -4,27 +4,26 @@
 
 WireSensei suggests components before you type. Drag from an output to find what can use it, or drag backwards from an input to find what can supply it. Choose a result and WireSensei places it on the canvas and tries to connect the matching socket.
 
-## Two host versions
+## One package for Grasshopper 1 and Grasshopper 2
 
-WireSensei is published as two separate versions, one for each Grasshopper editor:
+WireSensei **0.3.0** is published as a single package containing both host plug-ins:
 
-| Version | Editor | Requirements | Download |
+| Version | Included plug-ins | Requirements | Download |
 | --- | --- | --- | --- |
-| **0.3.0.1** | Grasshopper 1 (GH1) | Rhino 8 and 9 on Windows | [WireSensei-0.3.0.1-GH1-Windows.zip](https://github.com/taqialdean/WireSensei/releases/download/v0.3.0.1/WireSensei-0.3.0.1-GH1-Windows.zip) |
-| **0.3.0.2** | Grasshopper 2 (GH2) | Rhino 9 on Windows | [WireSensei-0.3.0.2-GH2-Windows.zip](https://github.com/taqialdean/WireSensei/releases/download/v0.3.0.2/WireSensei-0.3.0.2-GH2-Windows.zip) |
+| **0.3.0** | Grasshopper 1 (`WireSensei.gha`) + Grasshopper 2 (`WireSensei-GH2.rhp`) | GH1: Rhino 8 and 9 on Windows; GH2: Rhino 9 on Windows | [WireSensei-0.3.0-Windows.zip](https://github.com/taqialdean/WireSensei/releases/download/v0.3.0/WireSensei-0.3.0-Windows.zip) |
 
-[Release notes 0.3.0.1](https://github.com/taqialdean/WireSensei/releases/tag/v0.3.0.1) · [Release notes 0.3.0.2](https://github.com/taqialdean/WireSensei/releases/tag/v0.3.0.2) · [Source code](https://github.com/taqialdean/WireSensei/releases) · [Report an issue](https://github.com/taqialdean/WireSensei/issues)
+[Release notes 0.3.0](https://github.com/taqialdean/WireSensei/releases/tag/v0.3.0) · [Source code](https://github.com/taqialdean/WireSensei/releases) · [Report an issue](https://github.com/taqialdean/WireSensei/issues)
 
-Both versions share the 0.3 feature set. Install only the version for the editor you use; Grasshopper 1 and Grasshopper 2 keep separate plugins, preferences, saved groups and learning histories.
+The Windows ZIP contains both plug-in files plus README, LICENSE and NOTICE. Source code is available separately as `WireSensei-0.3.0-Source.zip` on the releases page. Grasshopper 1 and Grasshopper 2 keep separate plugins, preferences, saved groups and learning histories, and both can be installed together in Rhino 9.
 
-**Rhino Package Manager (Yak):** the Package Manager versions are the same as the plugin versions: **WireSensei 0.3.0.1** is the Grasshopper 1 (GH1) build and **WireSensei 0.3.0.2** is the Grasshopper 2 (GH2) build. Each package description states Grasshopper 1 (GH1) or Grasshopper 2 (GH2).
+**Rhino Package Manager (Yak):** **WireSensei 0.3.0** is one package containing both plug-ins for Rhino 9 (and the Grasshopper 1 plug-in in the Rhino 8 distribution). Installing or updating the package keeps both host plug-ins together instead of replacing one with the other.
 
 ## What's new in the 0.3 series
 
-- **Grasshopper 2 support (version 0.3.0.2):** drag-to-search workflow in Grasshopper 2 with native catalog search, content-aware typed queries and smart connections; quick creation (Number Slider, native Text Input, native Value and Expression); three popup designs and three preview layouts; custom palettes, popup motion and a configurable search shortcut; favorites and a Favorites & Groups rail; saved groups captured from the canvas with layout, settings, internal wires and boundary connections where available; optional local learning in its own `WireSensei-GH2.wslearn` profile; and branded Options, Statistics and About windows. Grasshopper 2 stores its settings in `%APPDATA%\Grasshopper2\Settings` and never reads or writes Grasshopper 1 data.
-- **Grasshopper 1 refresh (version 0.3.0.1):** updated popup and Options, Statistics and About windows in the WireSensei style, with the search field at the bottom in all three designs; custom palettes with RGB/HSV controls and opacity; a Favorites & Groups rail in Detached, Docked and No rail modes; updated defaults (Grasshopper design, Follow GH2 accent, Detached rail); whole-token search parsing for aliases and group tokens such as `@group1` and `fv`; numeric-family socket preference (for example Number → Divide Domain `Count`); and quick-control wiring fixes for numeric and text Panels, sliders and Expressions.
+- **Grasshopper 2 support (version 0.3.0):** drag-to-search workflow in Grasshopper 2 with native catalog search, content-aware typed queries and smart connections; quick creation (Number Slider, native Text Input, native Value and Expression); three popup designs and three preview layouts; custom palettes, popup motion and a configurable search shortcut; favorites and a Favorites & Groups rail; saved groups captured from the canvas with layout, settings, internal wires and boundary connections where available; optional local learning in its own `WireSensei-GH2.wslearn` profile; and branded Options, Statistics and About windows. Grasshopper 2 stores its settings in `%APPDATA%\Grasshopper2\Settings` and never reads or writes Grasshopper 1 data.
+- **Grasshopper 1 refresh (version 0.3.0):** updated popup and Options, Statistics and About windows in the WireSensei style, with the search field at the bottom in all three designs; custom palettes with RGB/HSV controls and opacity; a Favorites & Groups rail in Detached, Docked and No rail modes; updated defaults (Grasshopper design, Follow GH2 accent, Detached rail); whole-token search parsing for aliases and group tokens such as `@group1` and `fv`; numeric-family socket preference (for example Number → Divide Domain `Count`); and quick-control wiring fixes for numeric and text Panels, sliders and Expressions.
 - **Both hosts:** shared search grammar, ranking, quick-creation rules and palette tokens in `Core/`; verified aliases and operator symbols; general type-aware smart connections; Expression and Value contracts that follow the value type.
-- **Checks on the 0.3.0.1/0.3.0.2 builds:** 31 shared Core checks, 354 logic and search checks, 75 Grasshopper 1 isolated scenario checks and 83 Grasshopper 2 isolated scenario checks, plus Grasshopper 2 hook checks passed. Live smoke checks were run in Rhino 9.2 on Windows.
+- **Checks on the 0.3.0 build:** 31 shared Core checks, 354 logic and search checks, 75 Grasshopper 1 isolated scenario checks and 83 Grasshopper 2 isolated scenario checks, plus Grasshopper 2 hook checks passed. Host checks and captures were run in Rhino 9.2 on Windows.
 
 ## Try it with Divide Curve
 
@@ -47,25 +46,30 @@ In **Grasshopper 2** on Rhino 9, try:
 
 ## Install
 
-### Grasshopper 1 · version 0.3.0.1 · Rhino 8 or 9 · Windows
+Download `WireSensei-0.3.0-Windows.zip` (or install **WireSensei 0.3.0** from Rhino Package Manager). The ZIP contains both `WireSensei.gha` and `WireSensei-GH2.rhp`; install the plug-in for the Grasshopper editor you use.
 
-1. Download `WireSensei-0.3.0.1-GH1-Windows.zip` (or install **WireSensei 0.3.0.1** from Rhino Package Manager).
+### Grasshopper 1 · Rhino 8 or 9 · Windows
+
+1. Extract `WireSensei.gha` from `WireSensei-0.3.0-Windows.zip`.
 2. In Grasshopper, open **File → Special Folders → Components Folder**.
 3. Leave the folder open, save your work and close Rhino.
 4. Copy **WireSensei.gha** into that folder, replacing any previous copy. Use one installation method to avoid duplicate copies.
-5. Restart Rhino, open Grasshopper and check **WireSensei → About WireSensei** for **0.3.0.1 beta**.
+5. Restart Rhino, open Grasshopper and check **WireSensei → About WireSensei** for **0.3.0 beta**.
 
-To update from 0.2.x or 0.3.0, replace `WireSensei.gha`. Your preferences, saved groups and learning history stay on your computer. To uninstall, close Rhino and remove `WireSensei.gha`.
+To update from 0.2.x or an earlier 0.3.0 build, replace `WireSensei.gha`. Your preferences, saved groups and learning history stay on your computer. To uninstall, close Rhino and remove `WireSensei.gha`.
 
-### Grasshopper 2 · version 0.3.0.2 · Rhino 9 · Windows
+### Grasshopper 2 · Rhino 9 · Windows
 
-1. Download `WireSensei-0.3.0.2-GH2-Windows.zip` (or install **WireSensei 0.3.0.2** from Rhino Package Manager).
-2. Extract `WireSensei-GH2.rhp` into a permanent folder you will keep.
-3. In Rhino 9, run `GH2Plugins`, click **Install...** and select `WireSensei-GH2.rhp`.
-4. Keep only one registered copy of the plugin.
-5. Load Grasshopper 2 and check **WireSensei → About WireSensei** for **0.3.0.2 beta**.
+1. Extract `WireSensei-GH2.rhp` from `WireSensei-0.3.0-Windows.zip` into a permanent folder you will keep.
+2. In Rhino 9, run `GH2Plugins`, click **Install...** and select `WireSensei-GH2.rhp`.
+3. Keep only one registered copy of the plugin.
+4. Load Grasshopper 2 and check **WireSensei → About WireSensei** for **0.3.0 beta**.
 
 Both plugins can be installed together in Rhino 9. They use separate settings and learning files and do not share data. To update, install the new `.rhp` the same way. To uninstall, close Rhino, remove the plugin in the Grasshopper 2 plugin manager and delete the file. Your settings and learning history remain.
+
+### Package Manager
+
+**WireSensei 0.3.0** is one Package Manager package. On Rhino 9 it installs both the Grasshopper 1 and Grasshopper 2 plug-ins together; on Rhino 8 it installs the Grasshopper 1 plug-in. Updating the package never removes one host plug-in to install the other.
 
 ## Quick controls
 
@@ -152,13 +156,13 @@ This is a beta release. Test on copies of important definitions.
 - Grasshopper 2 has no Grasshopper 1 starter group presets and no `.gh`/`.ghx` file-learning importer; create groups from your canvas selection. Quick text and value objects use native Grasshopper 2 Text Input and Value components instead of Grasshopper 1 Panels.
 - Verified socket-specific suggestion rules are more extensive in Grasshopper 1. Grasshopper 2 uses its native contract model plus a smaller set of verified rules because many Grasshopper 1 components and ports do not exist in Grasshopper 2.
 - Expression variables: Grasshopper 1 creates a single-variable Expression; Grasshopper 2 supports up to two variables and maps a declared variable name to `x`.
-- Grasshopper 1 runs in Rhino 8 and 9 on Windows (built against Rhino 8 references). Grasshopper 2 requires Rhino 9 on Windows. The 0.3.0.1/0.3.0.2 live checks were run in Rhino 9.2.
+- Grasshopper 1 runs in Rhino 8 and 9 on Windows (built against Rhino 8 references). Grasshopper 2 requires Rhino 9 on Windows. The 0.3.0 host checks and captures were run in Rhino 9.2.
 
 When [reporting an issue](https://github.com/taqialdean/WireSensei/issues), include your Rhino and WireSensei versions, component and socket names, wire direction, and what you expected to happen. Include **WireSensei → Last popup timing** if a popup or connection was missed.
 
 ## Build from source
 
-Extract a source package from the [releases page](https://github.com/taqialdean/WireSensei/releases), or clone this repository. The source uses shared C# files compiled directly into each plugin, with no extra shared DLL. The Grasshopper 1 assembly version is 0.3.0.1; the Grasshopper 2 assembly version is 0.3.0.2.
+Extract `WireSensei-0.3.0-Source.zip` from the [releases page](https://github.com/taqialdean/WireSensei/releases), or clone this repository. The source uses shared C# files compiled directly into each plugin, with no extra shared DLL. Both the Grasshopper 1 and Grasshopper 2 assemblies are version 0.3.0.
 
 Requirements: Windows, Visual Studio 2022 C# build tools (Roslyn `csc.exe`), Rhino 8 with Grasshopper 1 references, and Rhino 9 with Grasshopper 2 references. The build scripts try `G:\Program Files\Rhino 8` / `G:\Program Files\Rhino 9`, then `%ProgramFiles%\Rhino 8` / `%ProgramFiles%\Rhino 9`. Set the `RHINO8`, `RHINO9` or `CSC` environment variables if your paths differ.
 
